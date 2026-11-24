@@ -1,0 +1,43 @@
+# F&O Studio for Claude: porting plans
+
+Plans for bringing F&O Studio's AI tooling to **Claude Code as a plugin**, without VS Code.
+The source of everything ported here is the VS Code extension in [../upstream/xpp-vscode](../upstream/xpp-vscode)
+(version 0.17.1 when these plans were written).
+
+## Scope
+
+- **In**: every AI-facing capability: the 38 MCP tools, the cloud operations (deploy, DB sync, SysTest, data,
+  UDE setup), the 24 agent personas, the guides and system prompt, and an AI-driven X++ debugger.
+- **Out**: user-driven UI: designers, webviews, explorers, form/report preview panels, Test Explorer, status bar,
+  `xpp_open_element` (it only opens an editor).
+
+## Documents
+
+| # | Plan | What it covers |
+|---|---|---|
+| 01 | [Architecture](01-architecture.md) | Target layout, what is reused as is, what is extracted, the Claude plugin components used |
+| 02 | [Plugin packaging](02-plugin-packaging.md) | `plugin.json`, `.mcp.json`, launcher, `userConfig`, environment/project discovery |
+| 03 | [Cloud layer](03-cloud-layer.md) | Auth without VS Code, deploy, DB sync, SysTest, JIT SQL data access, UDE setup |
+| 04 | [Debugger](04-debugger.md) | AI-driven debugging: DAP over DebuggerProxy, the vsdbg handshake/licence blocker, the options and the spike |
+| 05 | [Agents, skills, hooks](05-agents-skills-hooks.md) | Generating Claude subagents from the same definitions, skills, permission hooks, monitors |
+| 06 | [Distribution and release](06-distribution-release.md) | Shipping the server binaries, marketplace, signing, CI |
+| 07 | [Roadmap and risks](07-roadmap-risks.md) | Phases, estimates, decisions, risks |
+| â€” | [Implementation plan](implementation-plan.md) | Approved phase-by-phase plan for this repo |
+
+## Summary
+
+| Area | Portable without VS Code? | Work |
+|---|---|---|
+| 38 MCP tools ([Tools.json](../upstream/xpp-vscode/server/Resources/Tools.json)) | Yes, as is (stdio) | Launcher only |
+| Agent personas ([agent-definitions.js](../upstream/xpp-vscode/scripts/agent-definitions.js)) | Yes | New output format in the generator |
+| Deploy / DB sync / SysTest / data / UDE setup | Yes, after extraction | Replace VS Code auth, move out of `vscode` code |
+| Debugger on UDE | Probably not without VS Code (vsdbg handshake + licence) | Spike first; fallback: VS Code as a background debug host |
+| Debugger on local AOS (CHE/VHD) | No (vsdbg licence, no open .NET Framework DAP engine) | Not planned |
+| UI (designers, panels, explorers) | No, and not needed | None |
+
+## Conventions for this folder
+
+- Paths to the extension are relative: `../upstream/xpp-vscode/...`.
+- The hard rules of the extension still apply to the plugin: never redistribute Microsoft D365FO assemblies,
+  metadata changes only through the metadata API, bounded tool output, changes only with permission and never in
+  production. See [copilot-instructions.md](../upstream/xpp-vscode/.github/copilot-instructions.md).

@@ -1,0 +1,22 @@
+{
+  "name": "d365fo-for-claude",
+  "private": true,
+  "description": "F&O Studio for Claude Code: Dynamics 365 Finance & Operations X++ development as a Claude Code plugin.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nazmolla/D365FO-for-Claude.git"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "check": "tsc -p . && node scripts/check-docs.js",
+    "test": "node --test \"test/**/*.test.js\""
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3"
+  }
+}

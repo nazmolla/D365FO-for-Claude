@@ -1,0 +1,3 @@
+[submodule "upstream/xpp-vscode"]
+	path = upstream/xpp-vscode
+	url = https://github.com/nazmolla/xpp-vscode.git

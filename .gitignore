@@ -1,0 +1,12 @@
+node_modules/
+dist/
+*.tgz
+*.log
+.env
+.env.*
+
+# Server binaries are downloaded at run time, never committed
+plugins/*/server/
+*.exe
+*.dll
+*.pdb
