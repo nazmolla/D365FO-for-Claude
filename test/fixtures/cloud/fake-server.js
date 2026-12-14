@@ -34,7 +34,9 @@ process.stdin.on('data', chunk => {
             result = JSON.stringify(cls ? { success: true, objectName: msg.params.body.objectName, ...cls } : { success: false });
         } else if (msg.method === 'xpp/data') {
             const sql = msg.params.body.sql ?? '';
-            if (/FAILLOGIN/.test(sql)) {
+            if (msg.params.action === 'plan') {
+                result = JSON.stringify({ success: true, estimatedCost: 12.5, operators: 4, notes: ['Clustered index scan on CUSTTRANS'], missingIndexes: ['CUSTTRANS (ACCOUNTNUM) INCLUDE (AMOUNTMST)'], warnings: [] });
+            } else if (/FAILLOGIN/.test(sql)) {
                 result = JSON.stringify({ success: false, sqlError: 18456, message: 'Login failed.' });
             } else if (/SUM/i.test(sql)) {
                 result = JSON.stringify({ success: true, resultSets: [{ columns: [{ name: 'Total', type: 'decimal' }], rows: [[1000.5]], truncated: false }], rowsAffected: 0, messages: [], elapsedMs: 3, committed: false });

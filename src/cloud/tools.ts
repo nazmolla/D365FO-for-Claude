@@ -2,10 +2,11 @@ import { existsSync, promises as fs } from 'fs';
 import * as path from 'path';
 import { Dataverse, resolveDataverseUrl, validateDataverseUrl } from '../../upstream/xpp-vscode/core/src/dataverse';
 import { DbSync, deployPackages, syncDatabase } from '../../upstream/xpp-vscode/core/src/deploy';
-import { DataClient, DatabaseTarget, readOnlyQuery } from '../../upstream/xpp-vscode/core/src/data/client';
+import { DataClient, DatabaseTarget, QueryPlanSummary, readOnlyQuery } from '../../upstream/xpp-vscode/core/src/data/client';
 import { DatabaseCredentials, publicAddress, requestSqlCredentials, SqlRole } from '../../upstream/xpp-vscode/core/src/data/credentials';
+import { Insights } from '../../upstream/xpp-vscode/core/src/data/insights';
 import { MaxReconcileChecks, reconcileMeasures, ReconcileCheck } from '../../upstream/xpp-vscode/core/src/analytics/reconcile';
-import { listConfigurations, XppEnvironment } from '../../upstream/xpp-vscode/core/src/environment/discovery';
+import { compareVersions, dynamics365Folder, listConfigurations, XppEnvironment } from '../../upstream/xpp-vscode/core/src/environment/discovery';
 import { checkPrerequisites, PrerequisiteStatus, SetupFreeBytes } from '../../upstream/xpp-vscode/core/src/environment/prerequisites';
 import { runUdeSetup, UdeSetupOptions } from '../../upstream/xpp-vscode/core/src/environment/setup';
 import { EnvironmentStatus, formatEnvironmentStatus, readEnvironmentStatus } from '../../upstream/xpp-vscode/core/src/environment/status';
@@ -49,7 +50,8 @@ export interface CloudServices {
     pollIntervalMs?: number;
 }
 
-const DataTools = new Set(['xpp_request_database_credentials', 'xpp_query_data', 'xpp_reconcile_data']);
+const DataTools = new Set(['xpp_request_database_credentials', 'xpp_query_data', 'xpp_reconcile_data', 'xpp_database_insights', 'xpp_explain_plan',
+    'xpp_forget_database_credentials']);
 const NoDatabaseAccess = 'NO DATABASE ACCESS: the environment\'s database needs temporary credentials.\nNEXT: ' + Next.credentials;
 const DevelopmentType = 'onlinedev';
 
@@ -568,8 +570,164 @@ function buildTools(s: CloudServices): Tool[] {
                 return `RECONCILIATION: ${result.passed} passed, ${result.failed} failed.\n${result.markdown}`;
             },
         },
+        {
+            name: 'xpp_database_insights',
+            title: 'Database performance insights (read-only)',
+            description: 'F&O Studio\'s Database Performance Insights: live, read-only checks of the active environment\'s business database '
+                + '(missing indexes SQL Server would use, the most expensive queries of the last 24 hours from Query Store, waits, blocking...). '
+                + 'Without insight: the list of checks. Turn findings into X++ changes (table indexes in your model, query changes), never SQL '
+                + 'changes. If it answers NO DATABASE ACCESS, call xpp_request_database_credentials first.',
+            inputSchema: {
+                type: 'object',
+                properties: { insight: { type: 'string', description: 'The label of a check from the list.' }, maxRows: { type: 'number', description: '1-100, default 25.' } },
+                additionalProperties: false,
+            },
+            annotations: { readOnlyHint: true },
+            run: async (args, context) => {
+                const name = str(args.insight);
+                if (!name) {
+                    return Insights.map(i => `- ${i.label}: ${i.detail}`).join('\n');
+                }
+                const insight = Insights.find(i => i.label.toLowerCase() === name.toLowerCase()) ?? Insights.find(i => i.label.toLowerCase().includes(name.toLowerCase()));
+                if (!insight) {
+                    throw invalid(`Unknown insight '${name}'. Insights: ${Insights.map(i => i.label).join('; ')}.`);
+                }
+                const target = await databaseTarget();
+                if (!target) {
+                    throw new ResultError(NoDatabaseAccess);
+                }
+                const maxRows = Math.min(Math.max(Number(args.maxRows) || 25, 1), 100);
+                const text = await readOnlyQuery(dataClient(), async () => target, { sql: insight.sql, maxRows }, { noAccessMessage: NoDatabaseAccess, signal: context.signal });
+                if (text.startsWith('QUERY FAILED')) {
+                    throw new ResultError(text);
+                }
+                return `${insight.label}: ${insight.detail}\n${text}`;
+            },
+        },
+        {
+            name: 'xpp_explain_plan',
+            title: 'Explain a query plan (read-only)',
+            description: 'The estimated execution plan of one SELECT on the active environment\'s business database (compiled, not run), summarized: '
+                + 'estimated cost, operators, missing indexes and warnings, like the SQL panel\'s Explain Plan. Use it on a slow query from '
+                + 'xpp_database_insights or a trace. If it answers NO DATABASE ACCESS, call xpp_request_database_credentials first.',
+            inputSchema: {
+                type: 'object',
+                properties: { sql: { type: 'string', maxLength: 20000, description: 'One SELECT statement.' } },
+                required: ['sql'],
+                additionalProperties: false,
+            },
+            annotations: { readOnlyHint: true },
+            run: async args => {
+                const sql = String(args.sql);
+                const refused = refuseNonSelect(sql);
+                if (refused) {
+                    throw new CloudError('REFUSED', `Not explained: ${refused}`, 'Rewrite it as one SELECT statement.');
+                }
+                const target = await databaseTarget();
+                if (!target) {
+                    throw new ResultError(NoDatabaseAccess);
+                }
+                let plan: QueryPlanSummary;
+                try {
+                    plan = await dataClient().plan(target, sql);
+                } catch (err) {
+                    throw new CloudError('FAILED', `The plan could not be read: ${(err as Error).message}`, 'Check the statement with xpp_query_data and TOP 1.');
+                }
+                return [`Estimated cost ${plan.estimatedCost}, ${plan.operators} operator(s).`,
+                    ...plan.missingIndexes.length ? ['Missing indexes:', ...plan.missingIndexes.map(i => `- ${i}`)] : [],
+                    ...plan.warnings.length ? ['Warnings:', ...plan.warnings.map(w => `- ${w}`)] : [],
+                    ...plan.notes.length ? ['Notes:', ...plan.notes.map(n => `- ${n}`)] : []].join('\n');
+            },
+        },
+        {
+            name: 'xpp_forget_database_credentials',
+            title: 'Forget database credentials',
+            description: 'Drops the database credentials fno-cloud holds in memory for the active environment (Forget Database Credentials). '
+                + 'The data tools then answer NO DATABASE ACCESS until new ones are requested.',
+            inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+            annotations: { readOnlyHint: false, idempotentHint: true },
+            run: async () => {
+                const { env } = await active('Forgetting database credentials');
+                const had = !!await s.vault.get(env.name);
+                await s.vault.forget(env.name);
+                return had ? `Forgot the database credentials of ${env.name}.` : `No database credentials were held for ${env.name}.`;
+            },
+        },
+        {
+            name: 'xpp_application_versions',
+            title: 'Application versions on this machine',
+            description: 'Clean Up Old Application Versions: list the application versions under %LOCALAPPDATA%\\Microsoft\\Dynamics365 (metadata, '
+                + 'cross-reference backups, tools of each version) with their size and the configurations that use them; delete the versions the '
+                + 'user picked (versions, confirmedByUser: true after they agreed). The version of the active configuration is never deleted; keeping the '
+                + 'newest older one lets upgrade readiness and standard code drift compare against it. Cross-reference databases are not removed.',
+            inputSchema: {
+                type: 'object',
+                properties: {
+                    action: { type: 'string', enum: ['list', 'delete'] },
+                    versions: { type: 'array', items: { type: 'string' } },
+                    confirmedByUser: { type: 'boolean' },
+                },
+                additionalProperties: false,
+            },
+            annotations: { readOnlyHint: false, destructiveHint: true },
+            run: async args => {
+                const root = dynamics365Folder();
+                const configs = await listConfigurations();
+                const activeVersion = await environments.activeConfig('Application versions')
+                    .then(c => /___(\d+(?:\.\d+){3})\.json$/i.exec(c.configFile)?.[1]).catch(() => undefined);
+                const versions = (await fs.readdir(root).catch(() => [] as string[])).filter(v => /^\d+(\.\d+){3}$/.test(v));
+                if (args.action !== 'delete') {
+                    if (!versions.length) {
+                        return `No application versions under ${root}.`;
+                    }
+                    const rows: string[] = [];
+                    for (const v of versions.sort((a, b) => compareVersions(b, a))) {
+                        const users = configs.filter(c => c.applicationVersion === v).map(c => c.name);
+                        rows.push(`${v}  ${(await folderBytes(path.join(root, v)) / 1024 ** 3).toFixed(1)} GB${v === activeVersion ? '  (active configuration)' : ''}`
+                            + `  ${users.length ? `used by ${users.join(', ')}` : 'no configuration uses it'}`);
+                    }
+                    return rows.join('\n');
+                }
+                const picked = Array.isArray(args.versions) ? (args.versions as unknown[]).map(String) : [];
+                if (!picked.length || picked.some(v => !versions.includes(v))) {
+                    throw invalid(`versions must be some of: ${versions.join(', ') || '(none)'}.`);
+                }
+                if (activeVersion && picked.includes(activeVersion)) {
+                    throw new CloudError('REFUSED', `${activeVersion} is the version of the active configuration; it is never deleted. Nothing was deleted.`, 'Pick other versions.');
+                }
+                if (args.confirmedByUser !== true) {
+                    throw new CloudError('REFUSED', `Deleting ${picked.join(', ')} removes their metadata and tools from this disk; configurations that use them stop working. Nothing was deleted.`,
+                        'Show the user the list (action list), and call again with confirmedByUser: true only after they agree.');
+                }
+                const done: string[] = [];
+                const failed: string[] = [];
+                for (const v of picked) {
+                    // Long-path prefix: PackagesLocalDirectory has paths beyond 260 characters.
+                    await fs.rm(`\\\\?\\${path.join(root, v)}`, { recursive: true, force: true }).then(() => done.push(v), (err: Error) => failed.push(`${v}: ${err.message}`));
+                }
+                return `Deleted ${done.join(', ') || 'nothing'}.${failed.length ? ` Failed: ${failed.join('; ')}` : ''}`;
+            },
+        },
     ];
     return tools;
+}
+
+/** Size of a folder tree in bytes (best effort). */
+async function folderBytes(folder: string): Promise<number> {
+    let total = 0;
+    const stack = [folder];
+    while (stack.length) {
+        const current = stack.pop()!;
+        for (const entry of await fs.readdir(current, { withFileTypes: true }).catch(() => [])) {
+            const full = path.join(current, entry.name);
+            if (entry.isDirectory()) {
+                stack.push(full);
+            } else if (entry.isFile()) {
+                total += (await fs.stat(full).catch(() => undefined))?.size ?? 0;
+            }
+        }
+    }
+    return total;
 }
 
 /** An error result whose text is already complete (it carries its own code). */

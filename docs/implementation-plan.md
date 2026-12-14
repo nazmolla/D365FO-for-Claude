@@ -204,6 +204,24 @@ options, checked; refuses `allowChanges`/`allowData`); `fno_status` shows each o
 - `scripts/security-probes.js` (XvsDemo, scratch `FNO_STUDIO_HOME`): 48/48.
 - fno-cloud over stdio: `fno_configure` refuses `allowChanges`, saves config and project, `fno_status` shows their origin.
 
+## Parity with F&O Studio for VS Code (2026-12-14, branch ws/parity) — doc 09
+Goal: everything the extension does, except pure UI, without VS Code. Matrix: [09](09-parity.md) (182 commands: 76 available
+before, 68 implemented here, 26 UI-only, 2 for the user elsewhere, 4 debugger/infolog blocked, 6 low-value gaps).
+- **Studio tools** ([src/launcher/studio](../src/launcher/studio), 26 tools, 14 read-only): the launcher now pipes stdio
+  through [src/launcher/proxy.ts](../src/launcher/proxy.ts), adds the studio tools to `tools/list` (change tools only with
+  Allow changes) and answers them by calling the same server process (`xpp/bridge`, `xpp/lang`, `tools/call` with ids of its
+  own), so metadata, `--read-only`, agent scope, ownership and checkpoints are the server's. Wizards reuse the extension's
+  vscode-free builders (`upstream/xpp-vscode/src/scaffolding`), the form preview its renderer (`media/formPreview.*`, bundled
+  as text by `scripts/build.js`).
+- **fno-cloud**: `xpp_database_insights`, `xpp_explain_plan`, `xpp_forget_database_credentials` (allowData),
+  `xpp_application_versions`.
+- **Server change** (xpp-vscode `ws/parity`, not released): checkpoints (`checkpoint_entries`, `revert_checkpoint`) also in
+  the agent's server (`--activity-log`). `xpp_checkpoint` show/revert need it; `server-manifest.json` stays at 0.23.2.
+- **Debugger**: not allowed standalone (vsdbg licence), see [04](04-debugger.md#finding-2026-12-14-licence).
+- Checks: `npm run check`; `npm test` 60/60; `claude plugin validate --strict` (2.1.341) plugin and marketplace pass;
+  `scripts/e2e.js` read-only 39/39, `--folders --no-xref` 39/39, `--allow-changes` with the locally built server;
+  `scripts/e2e-studio-writes.js` (locally built server, test lock) 21/21; `scripts/security-probes.js` 48/48.
+
 ## Phase 5 — Debugger tools (2–3 weeks) — doc 04
 - Option per Phase 1. A: DAP client in fno-cloud + mapping logic moved to core. B: loopback MCP endpoint in the
   VS Code extension (127.0.0.1, random port, per-launch secret file with user-only ACL), fno-cloud forwards.

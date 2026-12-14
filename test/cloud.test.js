@@ -172,7 +172,7 @@ test('protocol: initialize, tools/list without and with allowData, unknown and h
     await off.mcp.handleLine(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }));
     const names = off.responses.get(2).result.tools.map((/** @type {any} */ t) => t.name);
     assert.deepEqual(names, ['fno_status', 'fno_configure', 'xpp_environments', 'xpp_select_environment', 'xpp_environment_status',
-        'xpp_connect_environment', 'xpp_deploy', 'xpp_run_tests', 'fno_operation_status']);
+        'xpp_connect_environment', 'xpp_deploy', 'xpp_run_tests', 'fno_operation_status', 'xpp_application_versions']);
     for (const tool of off.responses.get(2).result.tools) {
         assert.ok(tool.description.length > 80, `${tool.name} has a description`);
         assert.equal(tool.inputSchema.type, 'object');
@@ -193,7 +193,7 @@ test('protocol: initialize, tools/list without and with allowData, unknown and h
     const on = sandbox({ allowData: true });
     await on.mcp.handleLine(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }));
     const withData = on.responses.get(1).result.tools.map((/** @type {any} */ t) => t.name);
-    assert.equal(withData.length, 12);
+    assert.equal(withData.length, 16);
     assert.ok(['xpp_request_database_credentials', 'xpp_query_data', 'xpp_reconcile_data'].every(n => withData.includes(n)));
 });
 
@@ -286,7 +286,7 @@ test('protocol: the bundle runs as a stdio MCP server', async () => {
     await new Promise(r => child.on('exit', r));
     const lines = out.split('\n').filter(Boolean).map(l => JSON.parse(l));
     assert.equal(lines.length, 3, 'every stdout line is a protocol message');
-    assert.equal(lines[1].result.tools.length, 9);
+    assert.equal(lines[1].result.tools.length, 10);
     assert.equal(lines[2].result.content[0].text, 'No operations in this session.');
 });
 
@@ -752,4 +752,59 @@ test('no sign-in flow, no PowerShell or DPAPI in fno-cloud', () => {
     assert.doesNotMatch(source, /acquireToken|msal|['"]login['"]|['"]logout['"]|--use-device-code|['"]powershell(\.exe)?['"]|powershell\.exe|ProtectedData|CryptProtect|dpapi/i);
     const bundle = fs.readFileSync(path.join(__dirname, '..', 'plugins', 'fno-studio', 'cloud', 'cloud.js'), 'utf8');
     assert.doesNotMatch(bundle, /msal|ProtectedData|CryptProtect|['"]login['"]|['"]logout['"]/i);
+});
+
+test('xpp_database_insights, xpp_explain_plan, xpp_forget_database_credentials', async () => {
+    const box = sandbox({ allowData: true });
+    const list = await box.call('xpp_database_insights');
+    assert.match(list.text, /^- Missing indexes: /m);
+    const none = await box.call('xpp_database_insights', { insight: 'Missing indexes' });
+    assert.match(none.text, /^NO DATABASE ACCESS/);
+    const unknown = await box.call('xpp_database_insights', { insight: 'nonsense' });
+    assert.match(unknown.text, /^INVALID INPUT: Unknown insight/);
+    const refused = await box.call('xpp_explain_plan', { sql: 'DELETE FROM CUSTTRANS' });
+    assert.match(refused.text, /^REFUSED: Not explained/);
+    await box.services.vault.set('contoso', {
+        server: 'spartan-srv-test-0000.database.windows.net', database: 'db_test', user: 'JIT-USER-NAME-SHOULD-NOT-LEAK', password: 'JIT-PASSWORD-SHOULD-NOT-LEAK',
+        role: 'Reader', expiration: '2099-01-01T00:00:00Z', expiresAt: Date.parse('2099-01-01T00:00:00Z'), allowedAddresses: '203.0.113.10', requestedAt: 0,
+    });
+    try {
+        const insight = await box.call('xpp_database_insights', { insight: 'missing indexes', maxRows: 5 });
+        assert.equal(insight.isError, false, insight.text);
+        assert.match(insight.text, /^Missing indexes: .*\nQUERY OK/);
+        const plan = await box.call('xpp_explain_plan', { sql: 'SELECT SUM(AMOUNTMST) FROM CUSTTRANS WHERE ACCOUNTNUM = 1' });
+        assert.equal(plan.isError, false, plan.text);
+        assert.match(plan.text, /^Estimated cost 12\.5, 4 operator\(s\)\.\nMissing indexes:\n- CUSTTRANS \(ACCOUNTNUM\)/);
+        const forget = await box.call('xpp_forget_database_credentials');
+        assert.match(forget.text, /^Forgot the database credentials of contoso/);
+        assert.equal(await box.services.vault.get('contoso'), undefined);
+    } finally {
+        stop(box);
+    }
+    assertNoSecrets(box);
+    const off = sandbox();
+    const names = (await off.mcp.handleLine(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' })), off.responses.get(1).result.tools.map((/** @type {any} */ t) => t.name));
+    assert.ok(!names.includes('xpp_database_insights') && !names.includes('xpp_explain_plan'), 'data tools only with allowData');
+});
+
+test('xpp_application_versions: lists versions; deletes only picked, confirmed, non-active versions', async () => {
+    const box = sandbox();
+    const root = path.join(box.env.LOCALAPPDATA, 'Microsoft', 'Dynamics365');
+    for (const v of ['10.0.2790.108', '10.0.2000.10']) {
+        fs.mkdirSync(path.join(root, v, 'PackagesLocalDirectory'), { recursive: true });
+        fs.writeFileSync(path.join(root, v, 'PackagesLocalDirectory', 'x.bin'), 'x'.repeat(1000));
+    }
+    await box.call('xpp_select_environment', { environment: box.configFile });
+    const list = await box.call('xpp_application_versions', { action: 'list' });
+    assert.match(list.text, /10\.0\.2790\.108 .*used by contoso/);
+    assert.match(list.text, /10\.0\.2000\.10 .*no configuration uses it/);
+    const unconfirmed = await box.call('xpp_application_versions', { action: 'delete', versions: ['10.0.2000.10'] });
+    assert.match(unconfirmed.text, /^REFUSED: Deleting 10\.0\.2000\.10/);
+    assert.ok(fs.existsSync(path.join(root, '10.0.2000.10')));
+    const unknown = await box.call('xpp_application_versions', { action: 'delete', versions: ['..\\XPPConfig'], confirmedByUser: true });
+    assert.match(unknown.text, /^INVALID INPUT/);
+    const done = await box.call('xpp_application_versions', { action: 'delete', versions: ['10.0.2000.10'], confirmedByUser: true });
+    assert.match(done.text, /^Deleted 10\.0\.2000\.10\./);
+    assert.ok(!fs.existsSync(path.join(root, '10.0.2000.10')));
+    assert.ok(fs.existsSync(path.join(root, 'XPPConfig')));
 });

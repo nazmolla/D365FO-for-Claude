@@ -42,6 +42,11 @@ const ReadTools = ['xpp_read_object', 'xpp_find_object', 'xpp_list_objects', 'xp
     'xpp_get_report_design', 'xpp_render_report', 'xpp_measure_image', 'xpp_compare_layout', 'xpp_describe_data_model',
     'xpp_generate_data_dictionary', 'xpp_plan_fabric_link', 'xpp_assess_bi_migration', 'xpp_generate_semantic_model',
     'xpp_draft_bi_security'];
+// The plugin's own tools on the same server (the launcher answers them: src/launcher/studio): read-only agents don't get the ones that
+// change metadata, nor xpp_checkpoint (it reverts an agent's changes).
+/** @type {{ name: string, description: string, changes?: boolean }[]} */
+const studioTools = require(path.join(plugin, 'launcher', 'launcher.js')).studio.studioTools();
+const StudioWriteTools = studioTools.filter(t => t.changes || t.name === 'xpp_checkpoint').map(t => t.name);
 // Claude Code's own tools that change files or run commands.
 const BuiltInWriteTools = ['Write', 'Edit', 'NotebookEdit', 'Bash', 'PowerShell'];
 
@@ -49,14 +54,17 @@ const BuiltInWriteTools = ['Write', 'Edit', 'NotebookEdit', 'Bash', 'PowerShell'
 const CloudTools = { xppDeploy: 'xpp_deploy', xppRunTests: 'xpp_run_tests', xppQueryData: 'xpp_query_data', xppReconcileData: 'xpp_reconcile_data' };
 // fno-cloud tools that change the environment or this machine's setup: read-only agents don't get them. Requesting
 // Reader database credentials stays allowed (read-only agents query data with them).
-const CloudWriteTools = ['xpp_deploy', 'xpp_run_tests', 'xpp_connect_environment', 'xpp_select_environment', 'fno_configure'];
+const CloudWriteTools = ['xpp_deploy', 'xpp_run_tests', 'xpp_connect_environment', 'xpp_select_environment', 'fno_configure', 'xpp_application_versions'];
 const CloudReadTools = ['fno_status', 'xpp_environments', 'xpp_environment_status', 'fno_operation_status', 'xpp_request_database_credentials',
-    'xpp_query_data', 'xpp_reconcile_data'];
+    'xpp_query_data', 'xpp_reconcile_data', 'xpp_database_insights', 'xpp_explain_plan', 'xpp_forget_database_credentials'];
 
 const problems = [];
 const byId = new Map(agents.map(a => [a.id, a]));
 for (const t of serverTools) {
     if (!WriteTools.includes(t) && !ReadTools.includes(t)) problems.push(`server tool ${t} is not classified as read or write in scripts/gen-agents.js`);
+}
+for (const t of studioTools) {
+    if (serverTools.includes(t.name)) problems.push(`studio tool ${t.name} has the name of a server tool`);
 }
 for (const t of [...WriteTools, ...ReadTools]) {
     if (!serverTools.includes(t)) problems.push(`${t} (scripts/gen-agents.js) is not a server tool`);
@@ -98,7 +106,7 @@ const cloudNote = '`xpp_deploy`, `xpp_run_tests`, `xpp_query_data` and `xpp_reco
 function agentFile(a) {
     const description = `${a.description} Give it: ${a.hint.charAt(0).toLowerCase()}${a.hint.slice(1)}.`;
     const head = ['---', `name: ${a.id}`, `description: ${q(description)}`, 'model: inherit'];
-    if (a.readOnly) head.push(`disallowedTools: ${[...BuiltInWriteTools, ...WriteTools.map(mcpTool), ...CloudWriteTools.map(cloudTool)].join(', ')}`);
+    if (a.readOnly) head.push(`disallowedTools: ${[...BuiltInWriteTools, ...WriteTools.map(mcpTool), ...StudioWriteTools.map(mcpTool), ...CloudWriteTools.map(cloudTool)].join(', ')}`);
     head.push('---');
     const body = forClaude(a.body, a.id);
     const rules = a.rules.map(r => '- ' + forClaude(Rules[r], `rule ${r}`)).join('\n');
@@ -200,6 +208,13 @@ The server starts **read-only**: the tools that create, update or delete element
 package are not listed, and a call to one says so. Read, explain, analyze and propose the change instead (what to change,
 where, and the tool that would make it). To make changes the user turns on **Allow changes** (${enable}); the server
 restarts with the change tools. Changes still go to custom models only, with the user's permission, never in production.
+
+## F&O Studio features as tools
+Besides the server's tools, the same server has F&O Studio for VS Code's commands as tools (wizards, rename, duplicate, add to
+privilege, element designer, labels, models, project export/import, compare, history, ERD and call hierarchy, web client URLs,
+pre-deploy checklist, review my changes, checkpoints, form preview). The ones that change metadata come only with Allow changes
+and show a preview first: apply (\`apply: true\`) only after the user agrees.
+${studioTools.map(t => `- \`${t.name}\`: ${t.description.split(/(?<=\.)\s/)[0]}`).join('\n')}
 
 ## Guide topics (\`xpp_get_guide\`)
 ${topics.join('\n')}

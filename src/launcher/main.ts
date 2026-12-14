@@ -1,8 +1,10 @@
 import { spawn } from 'child_process';
 import * as path from 'path';
-import { compareVersions, listConfigurations, readRegistryValue } from '../../upstream/xpp-vscode/core/src/environment/discovery';
+import { compareVersions, listConfigurations, normalizeFinOpsUrl, readConfig, readRegistryValue } from '../../upstream/xpp-vscode/core/src/environment/discovery';
 import { findProjects, pluginOptions, projectDirectory, Resolved, resolveAll, resolveProject } from './discovery';
 import { ensureServer, loadManifest } from './install';
+import { attachProxy } from './proxy';
+import { runGit } from './studio/tools';
 import { discoveryOptions, formatStatus, manifestFile, recordStart, statusReport } from './status';
 import { LauncherError, Log, stderrLog } from './log';
 
@@ -11,6 +13,8 @@ export * from './folders';
 export * from './install';
 export * from './zip';
 export * from './status';
+export * from './proxy';
+export * as studio from './studio/tools';
 export * from '../shared/options';
 export { LauncherError } from './log';
 export { isDesktopHost, isFoldersOnly } from '../shared/mode';
@@ -53,7 +57,13 @@ async function serve(env: NodeJS.ProcessEnv, log: Log): Promise<number> {
     log(`server ${server.version ?? ''} (${server.source}) | config ${resolved.config.configFile} (${resolved.config.source}) | `
         + `mode ${resolved.readOnly ? 'read-only' : 'changes allowed'} | project ${resolved.project ? `${resolved.project.file} (${resolved.project.source})` : 'none'} | rules ${resolved.rules?.file ?? 'none'}`);
     recordStart(env, resolved, server.exe, server.version);
-    const child = spawn(server.exe, serverArgs(resolved), { stdio: 'inherit', windowsHide: true });
+    const child = spawn(server.exe, serverArgs(resolved), { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
+    const finOpsUrl = normalizeFinOpsUrl((await readConfig(resolved.config.configFile).catch(() => undefined))?.CloudInstanceURL);
+    attachProxy(child, process.stdin, process.stdout, {
+        readOnly: resolved.readOnly,
+        services: { configFile: resolved.config.configFile, projectFile: resolved.project?.file, finOpsUrl, git: runGit },
+        log,
+    });
     const stop = () => {
         if (child.exitCode === null && !child.killed) child.kill();
     };

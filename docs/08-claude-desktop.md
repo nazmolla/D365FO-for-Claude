@@ -63,7 +63,7 @@ search, no `.xpp/agent-rules.md` lookup, and `--workspace` only for a project na
 fno-cloud bundle settings → its environment: `allowData` (boolean, default false) as in the plugin's `plugin.json`, plus `config` (file), `project` (file) and `packagesFolder` (directory, only when the user
 starts F&O Studio from folders too: with folders and no configuration the environment tools answer NOT AVAILABLE, the
 same rule as in Claude Code, [src/shared/mode.ts](../src/shared/mode.ts)) and `FNO_STUDIO_HOST=claude-desktop` (no
-project search). Its declared `tools` are the 9 tools without business data; `tools_generated` because `allowData` adds 3.
+project search). Its declared `tools` are the 10 tools without business data; `tools_generated` because `allowData` adds 6.
 Sign-in is the user's Azure CLI sign-in (`az login` in their own terminal); no setting for it.
 
 ## Which surface loads what
