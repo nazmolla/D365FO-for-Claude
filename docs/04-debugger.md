@@ -36,6 +36,35 @@ From [debug.ts](../upstream/xpp-vscode/src/debug.ts):
 3. **Local AOS**: no open-source DAP engine for .NET Framework (netcoredbg is .NET Core only). A custom ICorDebug
    engine is possible but large, for an environment type being retired. Not planned.
 
+## Finding 2026-12-14: licence
+
+Researched without running DebuggerProxy or vsdbg (the spike above stays open, and is not needed for the decision):
+
+- vsdbg is the debugger of Microsoft's C# extension. Its licence (dotnet/vscode-csharp
+  [RuntimeLicenses/license.txt](https://github.com/dotnet/vscode-csharp/blob/main/RuntimeLicenses/license.txt)) says
+  "You may only use the C# Extension for Visual Studio Code with Visual Studio Code, Visual Studio or Xamarin Studio
+  software", and under scope "You may not work around any technical limitations in the software" and may not "reverse
+  engineer, decompile or disassemble the software". Microsoft's wiki
+  ([.NET Core Debugger licensing](https://github.com/dotnet/vscode-csharp/wiki/Microsoft-.NET-Core-Debugger-licensing-and-Microsoft-Visual-Studio-Code))
+  adds that it works only with Microsoft-distributed Visual Studio Code, not even with OSS builds of VS Code.
+- The `handshake` reverse request is exactly such a technical limitation. Answering it outside VS Code (with or without
+  VS Code's `vsda` module) is working around it.
+- The vsdbg and DebuggerProxy that F&O debugging uses come in Microsoft's FinOps Visual Studio extension, which is licensed
+  for use with Visual Studio; F&O Studio for VS Code relies on the same pieces inside VS Code. Neither may be redistributed
+  (hard rule).
+
+**Decision**: option A (a standalone, Claude-driven debugger) is **not allowed** and is not built. The licence-clean way is
+option B, which needs VS Code with F&O Studio running as the debug host: it contradicts the goal of a plugin independent of
+VS Code, so it stays a later, optional bridge for users who have VS Code anyway. Until then the plugin's answers to "what does
+this code do at run time" are:
+
+- **Traces**: the user takes a trace in the web client (Settings > Trace); `xpp_analyze_trace` gives the call tree, the
+  slow calls and the SQL, the run-time view a breakpoint session would give, for the whole request.
+- **Tests as probes**: `xpp_generate_tests` + `xpp_run_tests` (fno-cloud) run the code path with chosen inputs on the
+  environment; assertion messages and, for failed tests, the infolog come back in the result.
+- **Snippets**: `xpp_run_snippet` runs X++ once through SysClassRunner (info() output in the web client).
+- **Data**: `xpp_query_data` shows the records the code works on; `xpp_find_message_source` finds the code behind an error.
+
 ## Spike (do first, about 1 day)
 
 On the test UDE (copilot-instructions "Test environment"):

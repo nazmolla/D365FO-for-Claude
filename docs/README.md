@@ -10,8 +10,9 @@ The source of everything ported here is the VS Code extension in [../upstream/xp
 
 - **In**: every AI-facing capability: the 47 MCP tools, the cloud operations (deploy, DB sync, SysTest, data,
   UDE setup), the 25 agent personas, the core prompt and guide, and an AI-driven X++ debugger.
-- **Out**: user-driven UI: designers, webviews, explorers, form/report preview panels, Test Explorer, status bar,
-  `xpp_open_element` (it only opens an editor).
+- **Out**: pure UI (explorers, editors, pickers, status bar, `xpp_open_element`). Designers and previews get a conversational
+  equivalent instead (element tree as text, form preview as an image, ERD as Mermaid): [09](09-parity.md). The debugger is
+  out for licence reasons ([04](04-debugger.md#finding-2026-12-14-licence)).
 
 ## Documents
 
@@ -25,6 +26,7 @@ The source of everything ported here is the VS Code extension in [../upstream/xp
 | 06 | [Distribution and release](06-distribution-release.md) | Shipping the server binaries, marketplace, signing, CI |
 | 07 | [Roadmap and risks](07-roadmap-risks.md) | Phases, estimates, decisions, risks |
 | 08 | [Claude Desktop](08-claude-desktop.md) | The .mcpb bundle, what Desktop supports, how agents' value reaches Desktop users |
+| 09 | [Parity](09-parity.md) | Every capability of F&O Studio for VS Code and its plugin equivalent (tools added on ws/parity), the debugger finding |
 | — | [Implementation plan](implementation-plan.md) | Approved phase-by-phase plan for this repo |
 
 ## Summary

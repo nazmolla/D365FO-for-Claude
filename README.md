@@ -17,7 +17,10 @@ the way Microsoft's development tools read it. No Visual Studio or VS Code neede
 - **Tests and reconciliations**: test scenarios from the standard's logic; reconciliations and data tests with the
   cloud tools (deploy, database sync, SysTest, data, reconcile: the fno-cloud server).
 - **Developers** (with **Allow changes** on): create and change elements in custom models, labels, projects, build,
-  best practice, packages. Developers who want designers keep F&O Studio for VS Code.
+  best practice, packages, and F&O Studio for VS Code's commands as tools: the wizards, rename, duplicate, add to
+  privilege, designer edits, labels import/export, models, project export/import, checkpoints, review my changes and the
+  pre-deploy checklist, test generation. Visual designers become text and images (element tree, form preview as an image,
+  ERD as Mermaid). What maps to what: [docs/09](docs/09-parity.md); the debugger stays in VS Code (licence, [docs/04](docs/04-debugger.md)).
 
 Companion: for live data and forms in the running environment, add Microsoft's **Dynamics 365 ERP MCP server** next to
 it; F&O Studio answers from the metadata, the ERP MCP server from the live application.
@@ -87,20 +90,21 @@ tools answer NOT AVAILABLE: there is no environment behind them.
 ## Read-only by default
 
 The server starts with `--read-only`: the ten change tools (create, update, delete, apply form pattern, labels, project
-items, build, package, report design) are not listed and refused if called. Turn on **Allow changes** (Claude Desktop:
+items, build, package, report design) and the plugin's own change tools (wizards, rename, designer edits...) are not listed
+ and refused if called. Turn on **Allow changes** (Claude Desktop:
 `"allowChanges": true` in `%LOCALAPPDATA%\fno-studio\settings.json`, or the `.mcpb` extension's settings; Claude Code: option
 `allowChanges` in `/config` or `/plugin`) to make changes: custom models only, with your permission, never in production.
 
 ## Repository
 
 ```
-docs/                     design docs 01-08 and the implementation plan
+docs/                     design docs 01-09 (09: parity with F&O Studio for VS Code) and the implementation plan
 upstream/xpp-vscode/      git submodule: F&O Studio (core, server tools, agent definitions)
 .claude-plugin/           marketplace "fno-studio"
 plugins/fno-studio/       the plugin (Claude Code, Claude Desktop): manifest, .mcp.json, launcher and fno-cloud bundles, agents, skills (no bin/: claude.ai and Desktop refuse it)
 desktop/                  Claude Desktop: manifest.json (fno-studio .mcpb), fno-cloud/manifest.json (fno-cloud .mcpb), skills/xpp (generated), build.js
 src/shared/               what the launcher and fno-cloud share (options and settings file, folders-only mode, host)
-src/launcher/             launcher sources (bundled into plugins/fno-studio/launcher/launcher.js)
+src/launcher/             launcher sources (bundled into plugins/fno-studio/launcher/launcher.js); studio/: the plugin's own tools on the fno-studio server
 src/cloud/                fno-cloud sources (bundled into plugins/fno-studio/cloud/cloud.js)
 scripts/                  build, gen-agents, e2e, security-probes, check-docs
 test/                     unit tests
@@ -115,7 +119,8 @@ claude --plugin-dir ./plugins/fno-studio
 The MCP server `fno-studio` starts `node launcher/launcher.js serve`, which resolves the metadata (see above), the
 project (option `project`, `XPP_PROJECT`, or the first `*.rnrproj` in the folder) and the team rules
 (`.xpp/agent-rules.md`), downloads the pinned F&O Studio server release on first use (SHA-256 checked) into
-`%LOCALAPPDATA%\fno-studio\server`, and starts it. The fno-cloud tool `fno_status` shows what it resolved, the mode,
+`%LOCALAPPDATA%\fno-studio\server`, and starts it. Between Claude and the server it adds the plugin's own tools (F&O Studio for VS Code's commands,
+[docs/09](docs/09-parity.md)), which it answers through the same server process. The fno-cloud tool `fno_status` shows what it resolved, the mode,
 the server version and the Azure CLI account; in a terminal, `node <plugin folder>/launcher/launcher.js status` shows the same.
 
 ## Environment tools (fno-cloud)
@@ -124,7 +129,8 @@ The second MCP server, `fno-cloud` (`node cloud/cloud.js`), works on the environ
 `fno_status`, `fno_configure` (saves settings, see [Settings](#settings)), `xpp_environments`, `xpp_select_environment`, `xpp_environment_status`,
 `xpp_connect_environment` (sets this machine up for a unified developer environment: metadata download, cross-reference
 restore, configuration), `xpp_deploy`, `xpp_run_tests`, `fno_operation_status`, and, only with the plugin option
-`allowData`, `xpp_request_database_credentials`, `xpp_query_data` (read-only SELECT) and `xpp_reconcile_data`. Long
+`allowData`, `xpp_request_database_credentials`, `xpp_query_data` (read-only SELECT), `xpp_reconcile_data`, `xpp_database_insights`,
+`xpp_explain_plan` and `xpp_forget_database_credentials`; `xpp_application_versions` lists and (confirmed) deletes old application versions. Long
 operations return an operation id that `fno_operation_status` polls. Deploy, sync, tests and database credentials run only
 on unified developer environments (OnlineDev), never production. Details: [docs/03](docs/03-cloud-layer.md).
 
