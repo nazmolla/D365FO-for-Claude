@@ -1,4 +1,4 @@
-# F&O Studio (Claude plugin: Claude Code and Cowork)
+# F&O Studio (Claude plugin: Claude Desktop and Claude Code)
 
 Dynamics 365 Finance & Operations for **functional consultants first**, and for developers: Claude answers from your
 environment's metadata through the F&O Studio MCP server. No Visual Studio or VS Code needed. **Read-only by default.**
@@ -20,16 +20,17 @@ Claude Code (2.1.275+):
 /plugin install fno-studio@fno-studio
 ```
 
-Cowork in Claude Desktop: Customize > Plugins > Add > **Add marketplace** `nazmolla/D365FO-for-Claude`, then add
-**fno-studio**. Its two MCP servers run on your computer, so they load in Cowork sessions on your computer (not in plain
-chat, which loads only the skills; use the `.mcpb` extensions there, see the repository README). Cowork doesn't prompt for
-the options below: their defaults apply. A plugin added there also syncs to Claude Code.
+Claude Desktop (the unified Claude experience, where chat and Cowork are one conversation): in the sidebar open
+**Plugins** > **Add marketplace** `nazmolla/D365FO-for-Claude`, then add **fno-studio**. Its two MCP servers run on your
+computer while Claude Desktop is open. Desktop has no options dialog for plugins: tell Claude the configuration, project
+or folders and it saves them with `fno_configure`, or edit the settings file yourself (see below). A plugin added there
+also syncs to Claude Code.
 
 Needs Windows and **Node.js 20+ on `PATH`** (the native Claude Code installer doesn't bring Node). The environment tools
 need the **Azure CLI, signed in**: run `az login` once in your own terminal (you sign in in your browser). No tool signs
 you in; `fno_status` shows the account.
 
-## Options (`/config`, F&O Studio)
+## Options
 
 | Option | Meaning |
 |---|---|
@@ -41,6 +42,25 @@ you in; `fno_status` shows the account.
 | `rules` | Team rules file (default: `.xpp/agent-rules.md`) |
 | `allowChanges` | Off (default): read-only. On: the change tools are available |
 | `allowData` | Off (default). On: the read-only business data tools of `fno-cloud` (UDEs only, never production; database credentials are kept in memory only and requested again after a restart) |
+
+Where the values come from, first one set wins: Claude Code's plugin options (`/config`, F&O Studio, or `/plugin` >
+F&O Studio > configure), the Claude Desktop `.mcpb` extension's settings, then the F&O Studio settings file
+`%LOCALAPPDATA%\fno-studio\settings.json`, then the defaults. `fno_status` shows each value and where it came from.
+
+The settings file is how Claude Desktop sets options. `fno_configure` (a `fno-cloud` tool) writes the paths there after
+checking them: `config`, `project`, `rules`, `packagesFolder`, `customFolder`, `xrefServer`, `xrefDatabase`
+(an empty value clears one). It never turns on `allowChanges` or `allowData`: only you do, by editing the file, e.g.
+
+```json
+{
+  "config": "C:\\Users\\me\\AppData\\Local\\Microsoft\\Dynamics365\\XPPConfig\\myorg___10.0.2345.6.json",
+  "allowChanges": true,
+  "allowData": false
+}
+```
+
+The metadata server reads the file when it starts: after a change, quit and reopen Claude Desktop (Claude Code: a new
+session or `/mcp`).
 
 Order: `config`, then the folders, then the environment the cloud tools connected or selected
 (`xpp_connect_environment` / `xpp_select_environment`), then `XPP_CONFIG`, then the configuration F&O Studio for VS Code

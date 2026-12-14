@@ -29,15 +29,42 @@ The same plugin serves three surfaces; each loads a different part of it:
 | Surface | How you install | What loads |
 |---|---|---|
 | **Claude Code** 2.1.275+ (terminal, IDE, desktop Code tab) | `/plugin marketplace add nazmolla/D365FO-for-Claude`, then `/plugin install fno-studio@fno-studio` | everything: both MCP servers, 25 agents, skills; options prompted (`/plugin` > configure) |
-| **Cowork in Claude Desktop** | Customize > Plugins > Add > **Add marketplace** `nazmolla/D365FO-for-Claude`, then add **fno-studio** | both MCP servers (local: only in a Cowork session on your computer), agents, skills. Cowork doesn't prompt for options: the defaults apply (read-only, no business data, configuration from the connected environment or Visual Studio's) |
-| **Claude Desktop chat** | the `.mcpb` extensions from the releases: `fno-studio-<version>.mcpb` (and `fno-cloud-<version>.mcpb` for environment work), opened or installed under Settings > Extensions; optionally `skills/xpp.zip` under Customize > Skills | chat skips a plugin's local MCP servers and agents (only its skills load), so the extensions bring the two servers, with their own settings |
+| **Claude Desktop** (the unified Claude experience: chat and Cowork in one conversation) | sidebar **Plugins** > **Add marketplace** `nazmolla/D365FO-for-Claude`, then add **fno-studio** | both MCP servers (local: they run on your computer while Claude Desktop is open), agents, skills. Desktop has no options dialog for plugins: Claude saves the configuration, project or folders you give it with `fno_configure` in `%LOCALAPPDATA%\fno-studio\settings.json`; Allow changes and business data only you turn on, in that file (see [Settings](#settings)) |
+| **Claude Desktop, `.mcpb` extensions** (optional, where plugins aren't available) | `fno-studio-<version>.mcpb` (and `fno-cloud-<version>.mcpb` for environment work) from the releases, under Settings > Extensions; optionally `skills/xpp.zip` under Customize > Skills | the two servers as extensions, with their own settings dialog |
 
 A plugin added in claude.ai/Desktop is saved to your account and also syncs to Claude Code (`/reload-plugins`).
 
-Requirements: Windows; **Node.js 20 or later on `PATH`** for the plugin's servers in Claude Code and Cowork (the native
-Claude Code installer doesn't bring it; whether Cowork uses Desktop's own Node for plugin servers is not verified, so
+Requirements: Windows; **Node.js 20 or later on `PATH`** for the plugin's servers in Claude Code and Claude Desktop (the
+native Claude Code installer doesn't bring it; whether Desktop uses its own Node for plugin servers is not verified, so
 install it); the `.mcpb` extensions run on the Node.js that ships with Claude Desktop. For the environment tools: the
 **Azure CLI, signed in** (`az login` in your own terminal, see [Sign-in](#sign-in)).
+
+## Settings
+
+The plugin's `.mcp.json` passes no options (Claude Desktop drops a plugin MCP server whose configuration references
+`${user_config.*}`). Both servers read each option, first one set wins, from:
+
+1. `CLAUDE_PLUGIN_OPTION_<KEY>` (Claude Code's name for a plugin option, the key uppercased: `CLAUDE_PLUGIN_OPTION_ALLOWCHANGES`;
+   `CLAUDE_PLUGIN_OPTION_ALLOW_CHANGES` is accepted too);
+2. `FNO_STUDIO_*` variables (the `.mcpb` extensions set these from their own settings);
+3. Claude Code's saved plugin options (`pluginConfigs` in `~/.claude/settings.json`, written by `/config` or `/plugin` >
+   configure; read only, and only when Claude Code starts the plugin);
+4. the F&O Studio settings file `%LOCALAPPDATA%\fno-studio\settings.json` (`FNO_STUDIO_HOME` moves the folder);
+5. the defaults: read-only, no business data, configuration found automatically.
+
+Keys: `config`, `project`, `rules`, `packagesFolder`, `customFolder`, `xrefServer`, `xrefDatabase`, `allowChanges`,
+`allowData`. The fno-cloud tool `fno_configure` writes the path keys after checking them (files and folders must exist);
+it refuses `allowChanges` and `allowData`, which only you set, by editing the file:
+
+```json
+{
+  "config": "C:\\Users\\me\\AppData\\Local\\Microsoft\\Dynamics365\\XPPConfig\\myorg___10.0.2345.6.json",
+  "allowChanges": true
+}
+```
+
+`fno_status` shows every value and where it came from. The metadata server reads the settings when it starts: after a
+change, quit and reopen Claude Desktop (Claude Code: a new session or `/mcp`).
 
 ## Two ways to start
 
@@ -46,7 +73,8 @@ install it); the `.mcpb` extensions run on the Node.js that ships with Claude De
    on this machine), as F&O Studio for VS Code and Visual Studio do; it leaves Visual Studio's active configuration alone
    unless asked. A configuration Visual Studio or VS Code registered is picked up as is (registry `CurrentMetadataConfig`,
    or the local AOS of a cloud-hosted/VHD environment).
-2. **Give the folders**: set **PackagesLocalDirectory** (required), and optionally your **custom metadata folder** and the
+2. **Give the folders**: set **PackagesLocalDirectory** (`packagesFolder`; on Claude Desktop tell Claude, which saves it with
+   `fno_configure`) (required), and optionally your **custom metadata folder** and the
    **cross-reference database** (server and name). F&O Studio writes its own configuration under
    `%LOCALAPPDATA%\fno-studio\configs` and never touches the registry or Microsoft's XPPConfig folder. Without the
    cross-reference database everything works except where-used answers, which say so.
@@ -60,8 +88,8 @@ tools answer NOT AVAILABLE: there is no environment behind them.
 
 The server starts with `--read-only`: the ten change tools (create, update, delete, apply form pattern, labels, project
 items, build, package, report design) are not listed and refused if called. Turn on **Allow changes** (Claude Desktop:
-the extension's settings; Claude Code: option `allowChanges` in `/config` or `/plugin`) to make changes: custom models
-only, with your permission, never in production.
+`"allowChanges": true` in `%LOCALAPPDATA%\fno-studio\settings.json`, or the `.mcpb` extension's settings; Claude Code: option
+`allowChanges` in `/config` or `/plugin`) to make changes: custom models only, with your permission, never in production.
 
 ## Repository
 
@@ -69,9 +97,9 @@ only, with your permission, never in production.
 docs/                     design docs 01-08 and the implementation plan
 upstream/xpp-vscode/      git submodule: F&O Studio (core, server tools, agent definitions)
 .claude-plugin/           marketplace "fno-studio"
-plugins/fno-studio/       the plugin (Claude Code, Cowork): manifest, .mcp.json, launcher and fno-cloud bundles, agents, skills (no bin/: claude.ai and Cowork refuse it)
+plugins/fno-studio/       the plugin (Claude Code, Claude Desktop): manifest, .mcp.json, launcher and fno-cloud bundles, agents, skills (no bin/: claude.ai and Desktop refuse it)
 desktop/                  Claude Desktop: manifest.json (fno-studio .mcpb), fno-cloud/manifest.json (fno-cloud .mcpb), skills/xpp (generated), build.js
-src/shared/               what the launcher and fno-cloud share (folders-only mode, host)
+src/shared/               what the launcher and fno-cloud share (options and settings file, folders-only mode, host)
 src/launcher/             launcher sources (bundled into plugins/fno-studio/launcher/launcher.js)
 src/cloud/                fno-cloud sources (bundled into plugins/fno-studio/cloud/cloud.js)
 scripts/                  build, gen-agents, e2e, security-probes, check-docs
@@ -93,7 +121,7 @@ the server version and the Azure CLI account; in a terminal, `node <plugin folde
 ## Environment tools (fno-cloud)
 
 The second MCP server, `fno-cloud` (`node cloud/cloud.js`), works on the environment, not the metadata:
-`fno_status`, `xpp_environments`, `xpp_select_environment`, `xpp_environment_status`,
+`fno_status`, `fno_configure` (saves settings, see [Settings](#settings)), `xpp_environments`, `xpp_select_environment`, `xpp_environment_status`,
 `xpp_connect_environment` (sets this machine up for a unified developer environment: metadata download, cross-reference
 restore, configuration), `xpp_deploy`, `xpp_run_tests`, `fno_operation_status`, and, only with the plugin option
 `allowData`, `xpp_request_database_credentials`, `xpp_query_data` (read-only SELECT) and `xpp_reconcile_data`. Long

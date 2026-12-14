@@ -4,6 +4,7 @@ import { DiscoveryOptions, pluginOptions, projectDirectory, Resolved, resolveCon
 import { cacheRoot, cachedServer, loadManifest, ServerManifest } from './install';
 import { LauncherError } from './log';
 import { isDesktopHost } from '../shared/mode';
+import { OptionKeys, resolveOptions, settingsFile } from '../shared/options';
 
 /** The plugin root (or a Claude Desktop bundle's root): the launcher and fno-cloud bundles live one folder below it. */
 export const pluginRoot = () => path.resolve(__dirname, '..');
@@ -25,7 +26,7 @@ export function discoveryOptions(env: NodeJS.ProcessEnv, cwd = process.cwd()): D
     };
 }
 
-/** The plugin's version (Claude Code / Cowork: plugin.json), or the bundle's (Claude Desktop .mcpb: manifest.json). */
+/** The plugin's version (Claude Code / Claude Desktop plugin: plugin.json), or the bundle's (Claude Desktop .mcpb: manifest.json). */
 export function pluginVersion(): string | undefined {
     for (const file of [path.join(pluginRoot(), '.claude-plugin', 'plugin.json'), path.join(pluginRoot(), 'manifest.json')]) {
         try {
@@ -83,9 +84,11 @@ export async function statusReport(env: NodeJS.ProcessEnv, cwd = process.cwd()):
     const plugin = pluginOptions(env);
     const result: Record<string, unknown> = {
         plugin: pluginVersion(), projectDir: options.desktop ? 'none (Claude Desktop)' : projectDirectory(options),
-        mode: options.desktop && env.FNO_STUDIO_ALLOW_CHANGES === undefined ? 'set in the F&O Studio extension (lastStart readOnly shows it)'
+        mode: options.desktop && !plugin.sources?.allowChanges ? 'set in the F&O Studio extension (lastStart readOnly shows it)'
             : plugin.allowChanges ? 'changes allowed (option allowChanges)' : 'read-only (turn on Allow changes, option allowChanges, to make changes)',
     };
+    result.options = optionSources(env);
+    result.settings = settingsFile(env) ?? 'none (LOCALAPPDATA is not set)';
     let ok = true;
     const fail = (key: string, err: unknown) => {
         ok = false;
@@ -129,4 +132,17 @@ function format(value: unknown): string {
         return Object.entries(value as Record<string, unknown>).filter(([, v]) => v !== undefined).map(([k, v]) => `${k}: ${v}`).join(' | ');
     }
     return String(value ?? '');
+}
+
+/** Each option's value and where it came from: plugin option (variable), Claude Desktop extension, Claude Code plugin settings, settings file or default. */
+export function optionSources(env: NodeJS.ProcessEnv): Record<string, string> {
+    const values = resolveOptions(env);
+    const out: Record<string, string> = {};
+    for (const key of OptionKeys) {
+        const v = values[key];
+        const shown = v.value ?? (key === 'allowChanges' || key === 'allowData' ? 'false' : '(empty)');
+        const from = v.from && v.origin !== 'settings file' ? ` ${v.from}` : '';
+        out[key] = v.origin === 'default' ? `${shown} (default)` : `${shown} (${v.origin}${from})`;
+    }
+    return out;
 }

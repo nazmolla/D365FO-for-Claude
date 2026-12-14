@@ -25,7 +25,10 @@ const patched = source.replace(original,
     `const child = spawn(process.execPath, [${JSON.stringify(launcher)}, 'serve'], { windowsHide: true, `
     + `env: { ...process.env, XPP_CONFIG: config, XPP_PROJECT: '', XPP_SERVER_EXE: '', FNO_STUDIO_PACKAGES: '', FNO_STUDIO_CONFIG: '', `
     // The probes test the write defenses (ownership, traversal, scope), so changes are allowed; e2e.js covers read-only.
-    + `FNO_STUDIO_ALLOW_CHANGES: 'true', CLAUDE_PROJECT_DIR: ${JSON.stringify(path.join(root, '.scratch'))} } });\n`
+    + `FNO_STUDIO_ALLOW_CHANGES: 'true', CLAUDE_PROJECT_DIR: ${JSON.stringify(path.join(root, '.scratch'))}, `
+    // Never the user's settings file (it comes before XPP_CONFIG); the server cache stays where it is.
+    + `FNO_STUDIO_HOME: ${JSON.stringify(path.join(root, '.scratch', 'probes-home'))}, `
+    + `FNO_STUDIO_CACHE: ${JSON.stringify(process.env.FNO_STUDIO_CACHE || path.join(process.env.LOCALAPPDATA || '', 'fno-studio'))} } });\n`
     + "child.stderr.on('data', d => { if (/^\\[fno-studio\\]/m.test(String(d))) process.stderr.write(String(d)); });");
 
 // The environment fno-cloud made active comes before XPP_CONFIG: never let it replace the test configuration.

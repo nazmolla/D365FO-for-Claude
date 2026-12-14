@@ -59,5 +59,8 @@ The F&O Studio Cloud extension (`fno-cloud`, installed next to F&O Studio when y
 `xpp_environment_status`, `xpp_connect_environment` (set this machine up for a unified developer environment),
 `xpp_select_environment`, `xpp_deploy`, `xpp_run_tests`, `fno_operation_status`, and the read-only data tools when the user
 turned them on (allowData). When the user gave only metadata folders, these tools answer NOT AVAILABLE: say so.
+- Settings: `fno_configure` saves the configuration, project, rules or metadata folders the user gives you (in `%LOCALAPPDATA%\fno-studio\settings.json`;
+  the Claude Desktop app has no plugin options dialog); the metadata server picks them up when Claude restarts. It never turns on
+  changes or business data (allowChanges, allowData): only the user does, by editing that file. `fno_status` shows where each value came from.
 - Sign-in is the user's own Azure CLI sign-in: on NOT SIGNED IN, ask the user to run `az login` in their own terminal (they sign in in the browser). Never run it yourself; never ask for a password, code or token in the chat.
 - Deploy, sync, tests, environment setup and database credentials only with the user's permission, never on production.

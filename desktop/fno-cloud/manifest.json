@@ -83,6 +83,10 @@
       "description": "Read-only health check of F&O Studio for Claude: plugin version, mode (read-only or changes allowed), the D365FO configuration, project, team rules and server version it resolves, what the metadata..."
     },
     {
+      "name": "fno_configure",
+      "description": "Saves where F&O Studio finds the D365FO metadata and the project, in the F&O Studio settings file (%LOCALAPPDATA%\\fno-studio\\settings.json): the configuration (config), X++ project (project, a .rnr..."
+    },
+    {
       "name": "xpp_environments",
       "description": "Lists the D365FO environments F&O Studio can work with on this machine: the active one (and why), the environments connected by the plugin, the metadata configurations in XPPConfig (shared with Vis..."
     },

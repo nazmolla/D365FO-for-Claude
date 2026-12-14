@@ -13,6 +13,7 @@ import { PrivateServer, ServerLaunch } from './serverProcess';
 import { CloudServices, cloudTools } from './tools';
 
 export * from './auth';
+export * from './configure';
 export * from './credentials';
 export * from './devops';
 export * from './environments';
@@ -33,7 +34,10 @@ their setup, deploy and database sync, SysTest runs and, when the user turned it
 Rules:
 - Sign-in is the user's own Azure CLI sign-in (az login in their terminal, completed in their browser). No tool signs in; never run az login \
 yourself, never ask the user for a password, a code, a token or a connection string, and never suggest pasting one into the chat. fno_status shows \
-the account and what F&O Studio resolved (configuration, project, rules, mode, server).
+the account and what F&O Studio resolved (configuration, project, rules, mode, server) and where each setting came from.
+- Settings: on Claude Desktop (no plugin settings dialog) save the configuration, project, rules or metadata folders the user gives you with \
+fno_configure; it never turns on changes or business data (allowChanges, allowData), which only the user does by editing the settings file. The \
+metadata server picks up new settings when Claude Desktop restarts or a new session starts.
 - Long operations (deploy, sync, tests, environment setup) return an operation id: poll fno_operation_status (it waits up to 60 s per call).
 - Error results start with a code and end with NEXT: NO ENVIRONMENT, NOT SIGNED IN, NO DATABASE ACCESS, NOT AVAILABLE, BUSY, REFUSED, \
 PREREQUISITES MISSING. Follow the NEXT line; never retry a BUSY environment blindly (xpp_environment_status first).

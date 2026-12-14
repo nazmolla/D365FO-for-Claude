@@ -171,7 +171,7 @@ test('protocol: initialize, tools/list without and with allowData, unknown and h
     assert.match(init.instructions, /own Azure CLI sign-in .* No tool signs in; never run az login/s);
     await off.mcp.handleLine(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }));
     const names = off.responses.get(2).result.tools.map((/** @type {any} */ t) => t.name);
-    assert.deepEqual(names, ['fno_status', 'xpp_environments', 'xpp_select_environment', 'xpp_environment_status',
+    assert.deepEqual(names, ['fno_status', 'fno_configure', 'xpp_environments', 'xpp_select_environment', 'xpp_environment_status',
         'xpp_connect_environment', 'xpp_deploy', 'xpp_run_tests', 'fno_operation_status']);
     for (const tool of off.responses.get(2).result.tools) {
         assert.ok(tool.description.length > 80, `${tool.name} has a description`);
@@ -193,8 +193,80 @@ test('protocol: initialize, tools/list without and with allowData, unknown and h
     const on = sandbox({ allowData: true });
     await on.mcp.handleLine(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }));
     const withData = on.responses.get(1).result.tools.map((/** @type {any} */ t) => t.name);
-    assert.equal(withData.length, 11);
+    assert.equal(withData.length, 12);
     assert.ok(['xpp_request_database_credentials', 'xpp_query_data', 'xpp_reconcile_data'].every(n => withData.includes(n)));
+});
+
+test('fno_configure: checks and saves path settings; refuses allowChanges and allowData; fno_status shows the origin', async () => {
+    const box = sandbox({ config: false });
+    const file = path.join(box.env.FNO_STUDIO_CACHE, 'settings.json');
+    const pld = path.join(box.dir, 'PackagesLocalDirectory');
+    fs.writeFileSync(path.join(pld, 'bin', 'Microsoft.Dynamics.AX.Metadata.dll'), 'dll');
+    const project = path.join(box.dir, 'repo', 'XvsDemo.rnrproj');
+
+    // allowChanges / allowData: refused, nothing written, the user is told where and what to edit.
+    for (const args of [{ allowChanges: true }, { allowData: 'true' }, { project, allowChanges: false }]) {
+        const r = await box.call('fno_configure', args);
+        assert.equal(r.isError, true);
+        assert.match(r.text, /^REFUSED: (allowChanges|allowData) can't be set by Claude/);
+        assert.ok(r.text.includes(file), 'names the settings file');
+        assert.match(r.text, /\{"allowChanges": true, "allowData": true\}/);
+        assert.equal(fs.existsSync(file), false, 'nothing written');
+    }
+
+    // Validation: missing files, relative or network paths, bad SQL names, unknown keys, nothing given.
+    /** @type {[object, RegExp][]} */
+    const invalid = [
+        [{ project: path.join(box.dir, 'missing.rnrproj') }, /not an existing \.rnrproj/],
+        [{ project: 'repo\\XvsDemo.rnrproj' }, /absolute path/],
+        [{ rules: '\\\\server\\share\\rules.md' }, /network and device paths/],
+        [{ config: path.join(box.dir, 'nope.json') }, /not an existing configuration/],
+        [{ config: 'NoSuchConfig' }, /no configuration named "NoSuchConfig"/],
+        [{ packagesFolder: path.join(box.dir, 'Custom') }, /not a PackagesLocalDirectory/],
+        [{ customFolder: path.join(box.dir, 'Custom') }, /set packagesFolder too/],
+        [{ packagesFolder: pld, xrefDatabase: 'x; DROP' }, /not a database name/],
+        [{ packagesFolder: pld, xrefServer: 'srv' }, /xrefServer needs xrefDatabase/],
+        [{ somethingElse: 'x' }, /unknown setting "somethingElse"/],
+        [{}, /give at least one/],
+    ];
+    for (const [args, pattern] of invalid) {
+        const r = await box.call('fno_configure', args);
+        assert.equal(r.isError, true, JSON.stringify(args));
+        assert.match(r.text, /^INVALID INPUT: /);
+        assert.match(r.text, pattern);
+    }
+    assert.equal(fs.existsSync(file), false, 'nothing written by invalid input');
+
+    // Valid values are saved (absolute, normalized); allowChanges in the file stays as the user wrote it.
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ allowChanges: false, note: 'kept' }));
+    const ok = await box.call('fno_configure', { config: 'contoso', project, packagesFolder: pld, customFolder: path.join(box.dir, 'Custom'), xrefDatabase: 'XRef_x' });
+    assert.equal(ok.isError, false, ok.text);
+    assert.match(ok.text, /^Saved in .*settings\.json:/);
+    assert.match(ok.text, /project: \(empty\) -> .*XvsDemo\.rnrproj/);
+    assert.match(ok.text, /config and packagesFolder are both set; config wins/);
+    assert.match(ok.text, /NEXT: The fno-studio metadata server reads these settings when it starts/);
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.deepEqual(saved, { allowChanges: false, note: 'kept', config: 'contoso', project, packagesFolder: pld, customFolder: path.join(box.dir, 'Custom'), xrefDatabase: 'XRef_x' });
+
+    // An empty string clears a value; fno-cloud reads the file at once.
+    const cleared = await box.call('fno_configure', { packagesFolder: '', customFolder: '', xrefDatabase: '' });
+    assert.equal(cleared.isError, false, cleared.text);
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).packagesFolder, undefined);
+    const status = await box.call('fno_status');
+    assert.match(status.text, /settings +.*settings\.json/);
+    assert.match(status.text, /config: contoso \(settings file\)/);
+    assert.match(status.text, /allowChanges: false \(settings file\)/);
+    assert.match(status.text, /allowData: false \(default\)/);
+    assert.match(status.text, /config +.*contoso___10\.0\.2790\.108\.json.*settings file "config"/);
+
+    // A plugin option takes precedence: the saved value is kept and the result says so.
+    const shadow = sandbox();
+    const shadowed = await shadow.call('fno_configure', { config: 'contoso' });
+    assert.equal(shadowed.isError, false, shadowed.text);
+    assert.match(shadowed.text, /config \(environment FNO_STUDIO_CONFIG\) is set by a plugin option/);
+    stop(box);
+    stop(shadow);
 });
 
 test('protocol: the bundle runs as a stdio MCP server', async () => {
@@ -214,7 +286,7 @@ test('protocol: the bundle runs as a stdio MCP server', async () => {
     await new Promise(r => child.on('exit', r));
     const lines = out.split('\n').filter(Boolean).map(l => JSON.parse(l));
     assert.equal(lines.length, 3, 'every stdout line is a protocol message');
-    assert.equal(lines[1].result.tools.length, 8);
+    assert.equal(lines[1].result.tools.length, 9);
     assert.equal(lines[2].result.content[0].text, 'No operations in this session.');
 });
 

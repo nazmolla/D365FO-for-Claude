@@ -21,6 +21,7 @@ import { ActiveEnvironment, Environments } from './environments';
 import { CloudError, invalid, Next } from './errors';
 import { CallContext, Tool } from './mcp';
 import { CloudOptions } from './options';
+import { configure } from './configure';
 import { Operation, Operations } from './operations';
 import { PrivateServer } from './serverProcess';
 
@@ -183,6 +184,32 @@ function buildTools(s: CloudServices): Tool[] {
                 }
                 return lines.join('\n');
             },
+        },
+        {
+            name: 'fno_configure',
+            title: 'Configure F&O Studio',
+            description: 'Saves where F&O Studio finds the D365FO metadata and the project, in the F&O Studio settings file '
+                + '(%LOCALAPPDATA%\\fno-studio\\settings.json): the configuration (config), X++ project (project, a .rnrproj), team rules '
+                + 'file (rules), or folders mode (packagesFolder = PackagesLocalDirectory, customFolder, xrefServer, xrefDatabase). Use it on '
+                + 'Claude Desktop, which has no plugin settings dialog, with values the user gave you; fno_status shows the current values and '
+                + 'where each comes from. Every value is checked (files and folders must exist, absolute paths); an empty string clears it. '
+                + 'A plugin option set in Claude Code takes precedence over the file. It never turns on changes or business data '
+                + '(allowChanges, allowData): only the user does that by editing the file. The fno-studio metadata server reads the file '
+                + 'when it starts, so the user restarts Claude Desktop (or starts a new session) afterwards.',
+            inputSchema: {
+                type: 'object',
+                properties: {
+                    config: { type: 'string', maxLength: 1024, description: 'XPPConfig file (absolute path or file name) or configuration name. Empty: clear.' },
+                    project: { type: 'string', maxLength: 1024, description: 'Absolute path of the X++ project (.rnrproj). Empty: clear.' },
+                    rules: { type: 'string', maxLength: 1024, description: 'Absolute path of the team rules (Markdown) file. Empty: clear.' },
+                    packagesFolder: { type: 'string', maxLength: 1024, description: 'Folders mode: PackagesLocalDirectory (absolute). Used when config is empty. Empty: clear.' },
+                    customFolder: { type: 'string', maxLength: 1024, description: 'Folders mode: custom metadata folder (absolute). Empty: clear.' },
+                    xrefServer: { type: 'string', maxLength: 256, description: 'Folders mode: cross-reference SQL Server, e.g. (LocalDB)\\MSSQLLocalDB. Empty: clear.' },
+                    xrefDatabase: { type: 'string', maxLength: 128, description: 'Folders mode: cross-reference database name. Empty: clear.' },
+                },
+            },
+            annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+            run: async args => configure(s.env, args),
         },
         {
             name: 'xpp_environments',

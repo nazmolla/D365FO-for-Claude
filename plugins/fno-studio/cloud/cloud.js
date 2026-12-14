@@ -45,11 +45,13 @@ __export(main_exports, {
   Next: () => Next,
   Operations: () => Operations,
   PrivateServer: () => PrivateServer,
+  RestartNote: () => RestartNote,
   ResultError: () => ResultError,
   SignIn: () => SignIn,
   azureCli: () => azureCli,
   cloudOptions: () => cloudOptions,
   cloudTools: () => cloudTools,
+  configure: () => configure,
   createMcpServer: () => createMcpServer,
   createServices: () => createServices,
   errorText: () => errorText,
@@ -68,11 +70,12 @@ __export(main_exports, {
   selectPackages: () => selectPackages,
   serve: () => serve,
   summarizeRun: () => summarizeRun,
+  userOnlyHint: () => userOnlyHint,
   validate: () => validate
 });
 module.exports = __toCommonJS(main_exports);
-var path20 = __toESM(require("path"));
-var import_fs19 = require("fs");
+var path22 = __toESM(require("path"));
+var import_fs21 = require("fs");
 
 // src/launcher/install.ts
 var import_crypto = require("crypto");
@@ -245,7 +248,7 @@ function checkManifest(json) {
   return { version: json.version, file: json.file, url: json.url, sha256: json.sha256.toLowerCase(), exe: json.exe };
 }
 function cacheRoot(env) {
-  const override = env.FNO_STUDIO_CACHE?.trim();
+  const override = env.FNO_STUDIO_CACHE?.trim() || env.FNO_STUDIO_HOME?.trim();
   if (override) {
     return path2.resolve(override);
   }
@@ -411,7 +414,7 @@ NEXT: ${this.next}` : ""}`;
   }
 };
 var Next = {
-  connect: 'Call xpp_environments to see the environments on this machine, then xpp_select_environment or xpp_connect_environment (or set the plugin option "config").',
+  connect: 'Call xpp_environments to see the environments on this machine, then xpp_select_environment or xpp_connect_environment (or save a configuration with fno_configure, setting "config").',
   credentials: "Call xpp_request_database_credentials (reason, role Reader), then run this again.",
   status: "Call xpp_environment_status; wait until it answers READY, never start another deploy or sync meanwhile."
 };
@@ -419,7 +422,7 @@ var noEnvironment = (detail = "No D365FO environment is connected for F&O Studio
 var notAvailable = (what) => new CloudError(
   "NOT AVAILABLE",
   `${what} needs a connected environment; this session runs in folders-only mode (metadata folders, no environment).`,
-  `Tell the user. The metadata tools (fno-studio) work from the folders. To work against an environment, the user clears the PackagesLocalDirectory option or sets the option "config", then restarts the plugin's MCP servers (/mcp).`
+  `Tell the user. The metadata tools (fno-studio) work from the folders. To work against an environment, the user clears the PackagesLocalDirectory (fno_configure with packagesFolder "") or sets "config" (fno_configure), then restarts Claude Desktop or the plugin's MCP servers (/mcp).`
 );
 var invalid = (message) => new CloudError("INVALID INPUT", message);
 function errorText(err) {
@@ -507,7 +510,7 @@ var SignIn = class {
 function isAllowedAzCommand(args) {
   return args[0] === "account" && (args[1] === "show" || args[1] === "get-access-token");
 }
-var runAz = (args) => new Promise((resolve11, reject) => {
+var runAz = (args) => new Promise((resolve13, reject) => {
   if (!isAllowedAzCommand(args)) {
     reject(new Error(`Refused az command: ${args.slice(0, 2).join(" ")}`));
     return;
@@ -521,7 +524,7 @@ var runAz = (args) => new Promise((resolve11, reject) => {
   }, (err, stdout, stderr2) => {
     const code = err?.code;
     const missing = !!err && (code === 9009 || /is not recognized as an internal or external command/i.test(String(stderr2 ?? "")));
-    resolve11({ ok: !err, stdout: String(stdout ?? ""), missing });
+    resolve13({ ok: !err, stdout: String(stdout ?? ""), missing });
   });
 });
 var TokenText = /^[A-Za-z0-9\-._~+/]+=*$/;
@@ -836,7 +839,7 @@ try {
   $writer = New-Object IO.StreamWriter($zip.CreateEntry('fnomoduledefinition.json').Open())
   try { $writer.Write($env:XPP_DEPLOY_MANIFEST) } finally { $writer.Dispose() }
 } finally { $zip.Dispose() }`;
-  await new Promise((resolve11, reject) => (0, import_child_process2.execFile)("powershell", ["-NoProfile", "-NonInteractive", "-Command", script], {
+  await new Promise((resolve13, reject) => (0, import_child_process2.execFile)("powershell", ["-NoProfile", "-NonInteractive", "-Command", script], {
     windowsHide: true,
     timeout: 10 * 6e4,
     env: {
@@ -848,7 +851,7 @@ try {
       XPP_DEPLOY_SKIPFILES: ExcludedFiles.join("|"),
       XPP_DEPLOY_SKIPFOLDERS: ExcludedFolders.join("|")
     }
-  }, (err, _stdout, stderr2) => err ? reject(new Error(`Could not package ${pkg.name}: ${(stderr2 || err.message).trim().slice(0, 500)}`)) : resolve11()));
+  }, (err, _stdout, stderr2) => err ? reject(new Error(`Could not package ${pkg.name}: ${(stderr2 || err.message).trim().slice(0, 500)}`)) : resolve13()));
 }
 async function upload(dv, rowId, file, fileName, signal) {
   const column = `msprov_fnopackages(${rowId})/msprov_packagepayload`;
@@ -967,7 +970,7 @@ async function downloadOperationLog(dv, jobId, options = {}) {
   return void 0;
 }
 function extractZip2(zip, target) {
-  return import_fs4.promises.mkdir(target, { recursive: true }).then(() => new Promise((resolve11, reject) => (0, import_child_process2.execFile)("tar", ["-xf", zip, "-C", target], { windowsHide: true, timeout: 12e4 }, (err) => err ? reject(err) : resolve11())));
+  return import_fs4.promises.mkdir(target, { recursive: true }).then(() => new Promise((resolve13, reject) => (0, import_child_process2.execFile)("tar", ["-xf", zip, "-C", target], { windowsHide: true, timeout: 12e4 }, (err) => err ? reject(err) : resolve13())));
 }
 async function listFiles(folder, pattern) {
   const entries = await import_fs4.promises.readdir(folder, { recursive: true, withFileTypes: true });
@@ -1175,8 +1178,8 @@ function refuseNonSelect(sql) {
 }
 
 // src/cloud/environments.ts
-var import_fs11 = require("fs");
-var path12 = __toESM(require("path"));
+var import_fs12 = require("fs");
+var path13 = __toESM(require("path"));
 
 // upstream/xpp-vscode/core/src/dataverse.ts
 var import_dns = require("dns");
@@ -1356,11 +1359,11 @@ function readRegistryValue(key, name) {
   }, () => void 0);
 }
 function run(file, args, timeout = 3e4) {
-  return new Promise((resolve11, reject) => (0, import_child_process3.execFile)(file, args, { windowsHide: true, timeout }, (error, stdout, stderr2) => {
+  return new Promise((resolve13, reject) => (0, import_child_process3.execFile)(file, args, { windowsHide: true, timeout }, (error, stdout, stderr2) => {
     if (error) {
       reject(new Error(`${path7.basename(file)} ${args.join(" ")}: ${(stderr2 || stdout || error.message).toString().trim()}`));
     } else {
-      resolve11(stdout.toString());
+      resolve13(stdout.toString());
     }
   }));
 }
@@ -1547,21 +1550,21 @@ function compareVersions(a, b) {
   return 0;
 }
 function readRegistryValue2(name) {
-  return new Promise((resolve11) => {
+  return new Promise((resolve13) => {
     (0, import_child_process4.execFile)("reg", ["query", ConfigurationsKey, "/v", name], { windowsHide: true }, (err, stdout) => {
       if (err) {
-        resolve11(void 0);
+        resolve13(void 0);
         return;
       }
       const match = stdout.match(new RegExp(`${name}\\s+REG_\\w+\\s+(.+)`));
-      resolve11(match ? match[1].trim() : void 0);
+      resolve13(match ? match[1].trim() : void 0);
     });
   });
 }
 
 // src/launcher/discovery.ts
-var import_fs10 = require("fs");
-var path11 = __toESM(require("path"));
+var import_fs11 = require("fs");
+var path12 = __toESM(require("path"));
 
 // src/shared/mode.ts
 function clean(value) {
@@ -1575,14 +1578,143 @@ function isDesktopHost(env) {
   return /^claude-desktop$/i.test(env.FNO_STUDIO_HOST?.trim() ?? "");
 }
 
+// src/shared/options.ts
+var import_fs8 = require("fs");
+var os4 = __toESM(require("os"));
+var path9 = __toESM(require("path"));
+var OptionKeys = ["config", "project", "rules", "packagesFolder", "customFolder", "xrefServer", "xrefDatabase", "allowChanges", "allowData"];
+var PathOptionKeys = ["config", "project", "rules", "packagesFolder", "customFolder", "xrefServer", "xrefDatabase"];
+var UserOnlyKeys = ["allowChanges", "allowData"];
+var BundleEnv = {
+  config: "FNO_STUDIO_CONFIG",
+  project: "FNO_STUDIO_PROJECT",
+  rules: "FNO_STUDIO_RULES",
+  packagesFolder: "FNO_STUDIO_PACKAGES",
+  customFolder: "FNO_STUDIO_CUSTOM_FOLDER",
+  xrefServer: "FNO_STUDIO_XREF_SERVER",
+  xrefDatabase: "FNO_STUDIO_XREF_DATABASE",
+  allowChanges: "FNO_STUDIO_ALLOW_CHANGES",
+  allowData: "FNO_STUDIO_ALLOW_DATA"
+};
+function pluginOptionEnvNames(key) {
+  const upper = `CLAUDE_PLUGIN_OPTION_${key.toUpperCase()}`;
+  const snake = `CLAUDE_PLUGIN_OPTION_${key.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toUpperCase()}`;
+  return upper === snake ? [upper] : [upper, snake];
+}
+function settingsFolder(env) {
+  const home = clean(env.FNO_STUDIO_HOME) ?? clean(env.FNO_STUDIO_CACHE);
+  if (home) {
+    return path9.resolve(home);
+  }
+  return env.LOCALAPPDATA ? path9.join(env.LOCALAPPDATA, "fno-studio") : void 0;
+}
+function settingsFile(env) {
+  const folder = settingsFolder(env);
+  return folder && path9.join(folder, "settings.json");
+}
+function asText(value) {
+  if (typeof value === "string") return clean(value);
+  if (typeof value === "boolean" || typeof value === "number") return String(value);
+  return void 0;
+}
+function readJson(file) {
+  if (!file) return void 0;
+  try {
+    const json = JSON.parse((0, import_fs8.readFileSync)(file, "utf8").replace(/^\uFEFF/, ""));
+    return json && typeof json === "object" && !Array.isArray(json) ? json : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function readSettings(env) {
+  return readJson(settingsFile(env)) ?? {};
+}
+function claudeSettingsFile(env) {
+  const dir = clean(env.CLAUDE_CONFIG_DIR) ?? path9.join(env.USERPROFILE || env.HOME || os4.homedir(), ".claude");
+  return path9.join(dir, "settings.json");
+}
+function claudePluginConfig(env) {
+  if (!clean(env.CLAUDE_PLUGIN_ROOT)) {
+    return void 0;
+  }
+  const file = claudeSettingsFile(env);
+  const configs = readJson(file)?.pluginConfigs;
+  if (!file || !configs || typeof configs !== "object") {
+    return void 0;
+  }
+  const ids = Object.keys(configs).filter((id) => /^fno-studio@/i.test(id)).sort((a, b) => Number(b === "fno-studio@fno-studio") - Number(a === "fno-studio@fno-studio"));
+  const options = ids.length ? configs[ids[0]]?.options : void 0;
+  return options && typeof options === "object" ? { options, file } : void 0;
+}
+function resolveOptions(env) {
+  const desktopBundle = /^claude-desktop$/i.test(env.FNO_STUDIO_HOST?.trim() ?? "");
+  const claude = claudePluginConfig(env);
+  const file = settingsFile(env);
+  const settings = readJson(file) ?? {};
+  const result = {};
+  for (const key of OptionKeys) {
+    result[key] = resolveOne(key);
+  }
+  return result;
+  function resolveOne(key) {
+    for (const name of pluginOptionEnvNames(key)) {
+      const value = clean(env[name]);
+      if (value) return { value, origin: "plugin option", from: name };
+    }
+    const bundle = clean(env[BundleEnv[key]]);
+    if (bundle) return { value: bundle, origin: desktopBundle ? "Claude Desktop extension" : "environment", from: BundleEnv[key] };
+    const saved = claude && asText(claude.options[key]);
+    if (saved) return { value: saved, origin: "Claude Code plugin settings", from: claude?.file };
+    const own = asText(settings[key]);
+    if (own) return { value: own, origin: "settings file", from: file };
+    return { origin: "default" };
+  }
+}
+function isTrue(value) {
+  return /^(1|true|yes|on)$/i.test(clean(value) ?? "");
+}
+function describeOrigin(key, value) {
+  switch (value.origin) {
+    case "settings file":
+      return `settings file "${key}"`;
+    case "default":
+      return "default";
+    default:
+      return `plugin option "${key}"`;
+  }
+}
+function writeSettings(env, values) {
+  const file = settingsFile(env);
+  if (!file) {
+    throw new Error("LOCALAPPDATA is not set: no folder for the F&O Studio settings file.");
+  }
+  const current = readJson(file);
+  if (!current && (0, import_fs8.existsSync)(file)) {
+    throw new Error(`${file} is not a JSON object; fix or delete it first.`);
+  }
+  const next = current ?? {};
+  for (const [key, value] of Object.entries(values)) {
+    if (!PathOptionKeys.includes(key)) {
+      throw new Error(`"${key}" can't be set here.`);
+    }
+    if (value) next[key] = value;
+    else delete next[key];
+  }
+  (0, import_fs8.mkdirSync)(path9.dirname(file), { recursive: true });
+  const temp = `${file}.${process.pid}.tmp`;
+  (0, import_fs8.writeFileSync)(temp, JSON.stringify(next, null, 2) + "\n");
+  (0, import_fs8.renameSync)(temp, file);
+  return file;
+}
+
 // src/launcher/folders.ts
 var import_crypto3 = require("crypto");
-var import_fs9 = require("fs");
-var path10 = __toESM(require("path"));
+var import_fs10 = require("fs");
+var path11 = __toESM(require("path"));
 
 // upstream/xpp-vscode/core/src/environment/config.ts
-var import_fs8 = require("fs");
-var path9 = __toESM(require("path"));
+var import_fs9 = require("fs");
+var path10 = __toESM(require("path"));
 var TemplateDefaults = {
   AdminIdentityProvider: "https://sts.windows.net/",
   AosWebsiteName: "AOSService",
@@ -1606,10 +1738,10 @@ var TemplateDefaults = {
   WebRoleDeploymentFolder: "C:\\AOSService\\webroot"
 };
 async function templateConfiguration(versionFolder) {
-  const template = versionFolder && path9.join(versionFolder, "FinOpsTools", "Resources", "Template_xppconfig.json");
-  if (template && (0, import_fs8.existsSync)(template)) {
+  const template = versionFolder && path10.join(versionFolder, "FinOpsTools", "Resources", "Template_xppconfig.json");
+  if (template && (0, import_fs9.existsSync)(template)) {
     try {
-      const parsed = JSON.parse((await import_fs8.promises.readFile(template, "utf8")).replace(/^\uFEFF/, ""));
+      const parsed = JSON.parse((await import_fs9.promises.readFile(template, "utf8")).replace(/^\uFEFF/, ""));
       const result = { ...TemplateDefaults };
       for (const key of Object.keys(TemplateDefaults)) {
         if (key in parsed) {
@@ -1630,7 +1762,7 @@ var DatabaseName = /^[A-Za-z0-9_.\-]{1,128}$/;
 var ServerName = /^[A-Za-z0-9_.\-\\,:() ]{1,256}$/;
 var isDirectory = (dir) => {
   try {
-    return (0, import_fs9.statSync)(dir).isDirectory();
+    return (0, import_fs10.statSync)(dir).isDirectory();
   } catch {
     return false;
   }
@@ -1642,17 +1774,17 @@ function expandEnv(value, env = process.env) {
   });
 }
 function checkFolders(input, baseDir) {
-  let packages = path10.resolve(baseDir, expandEnv(input.packages));
-  if (!(0, import_fs9.existsSync)(path10.join(packages, "bin", MetadataAssembly)) && (0, import_fs9.existsSync)(path10.join(packages, "PackagesLocalDirectory", "bin", MetadataAssembly))) {
-    packages = path10.join(packages, "PackagesLocalDirectory");
+  let packages = path11.resolve(baseDir, expandEnv(input.packages));
+  if (!(0, import_fs10.existsSync)(path11.join(packages, "bin", MetadataAssembly)) && (0, import_fs10.existsSync)(path11.join(packages, "PackagesLocalDirectory", "bin", MetadataAssembly))) {
+    packages = path11.join(packages, "PackagesLocalDirectory");
   }
   if (!isDirectory(packages)) {
     throw new LauncherError(`The PackagesLocalDirectory folder does not exist: ${packages}`, FoldersHint);
   }
-  if (!(0, import_fs9.existsSync)(path10.join(packages, "bin", MetadataAssembly))) {
+  if (!(0, import_fs10.existsSync)(path11.join(packages, "bin", MetadataAssembly))) {
     throw new LauncherError(`${packages} is not a PackagesLocalDirectory: bin\\${MetadataAssembly} is missing.`, FoldersHint);
   }
-  const customFolder = input.customFolder ? path10.resolve(baseDir, expandEnv(input.customFolder)) : void 0;
+  const customFolder = input.customFolder ? path11.resolve(baseDir, expandEnv(input.customFolder)) : void 0;
   if (customFolder && !isDirectory(customFolder)) {
     throw new LauncherError(`The custom metadata folder does not exist: ${customFolder}`, FoldersHint);
   }
@@ -1672,12 +1804,12 @@ function checkFolders(input, baseDir) {
 }
 var FoldersHint = "Folders mode needs the PackagesLocalDirectory (the folder with bin\\ and Microsoft's packages, e.g. %LOCALAPPDATA%\\Microsoft\\Dynamics365\\<version>\\PackagesLocalDirectory on a UDE or K:\\AosService\\PackagesLocalDirectory on a cloud-hosted environment); the custom metadata folder and the cross-reference database are optional.";
 function folderVersion(packages) {
-  const parent = path10.basename(path10.dirname(packages));
+  const parent = path11.basename(path11.dirname(packages));
   return /^\d+(\.\d+){2,3}$/.test(parent) ? parent : void 0;
 }
 async function foldersConfiguration(folders) {
   const config = {
-    ...await templateConfiguration(path10.dirname(folders.packages)),
+    ...await templateConfiguration(path11.dirname(folders.packages)),
     Description: "Folders configuration written by F&O Studio for Claude from the folders the user gave. Not registered for Visual Studio.",
     ReferencePackagesPaths: [folders.packages],
     FrameworkDirectory: folders.packages
@@ -1701,46 +1833,53 @@ function foldersConfigName(folders) {
 async function writeFoldersConfig(input, configsFolder, baseDir) {
   const folders = checkFolders(input, baseDir);
   const text = JSON.stringify(await foldersConfiguration(folders), null, 4) + "\n";
-  const file = path10.join(configsFolder, foldersConfigName(folders));
+  const file = path11.join(configsFolder, foldersConfigName(folders));
   let current;
   try {
-    current = (0, import_fs9.readFileSync)(file, "utf8");
+    current = (0, import_fs10.readFileSync)(file, "utf8");
   } catch {
     current = void 0;
   }
   if (current === text) {
     return { file, written: false };
   }
-  (0, import_fs9.mkdirSync)(configsFolder, { recursive: true });
+  (0, import_fs10.mkdirSync)(configsFolder, { recursive: true });
   const staging = `${file}.tmp-${process.pid}`;
-  (0, import_fs9.writeFileSync)(staging, text, "utf8");
-  (0, import_fs9.renameSync)(staging, file);
+  (0, import_fs10.writeFileSync)(staging, text, "utf8");
+  (0, import_fs10.renameSync)(staging, file);
   return { file, written: true };
 }
 
 // src/launcher/discovery.ts
-var RulesFile = path11.join(".xpp", "agent-rules.md");
+var RulesFile = path12.join(".xpp", "agent-rules.md");
 var SkippedFolders = /* @__PURE__ */ new Set(["node_modules", "bin", "obj", "packages", "upstream"]);
 function pluginOptions(env) {
+  const o = resolveOptions(env);
+  const sources = {};
+  for (const key of OptionKeys) {
+    if (o[key].origin !== "default") sources[key] = describeOrigin(key, o[key]);
+  }
   return {
-    config: clean(env.FNO_STUDIO_CONFIG),
-    project: clean(env.FNO_STUDIO_PROJECT),
-    rules: clean(env.FNO_STUDIO_RULES),
-    packages: clean(env.FNO_STUDIO_PACKAGES),
-    customFolder: clean(env.FNO_STUDIO_CUSTOM_FOLDER),
-    xrefServer: clean(env.FNO_STUDIO_XREF_SERVER),
-    xrefDatabase: clean(env.FNO_STUDIO_XREF_DATABASE),
-    allowChanges: /^(true|1|yes|on)$/i.test(clean(env.FNO_STUDIO_ALLOW_CHANGES) ?? "")
+    config: o.config.value,
+    project: o.project.value,
+    rules: o.rules.value,
+    packages: o.packagesFolder.value,
+    customFolder: o.customFolder.value,
+    xrefServer: o.xrefServer.value,
+    xrefDatabase: o.xrefDatabase.value,
+    allowChanges: isTrue(o.allowChanges.value),
+    sources
   };
 }
+var sourceOf = (plugin, key) => plugin.sources?.[key] ?? `plugin option "${key}"`;
 function projectDirectory(options) {
-  return path11.resolve(clean(options.env.CLAUDE_PROJECT_DIR) ?? options.cwd);
+  return path12.resolve(clean(options.env.CLAUDE_PROJECT_DIR) ?? options.cwd);
 }
 var PluginActiveSource = "plugin (xpp_connect_environment / xpp_select_environment)";
-var xppConfigFolder = () => path11.join(dynamics365Folder(), "XPPConfig");
+var xppConfigFolder = () => path12.join(dynamics365Folder(), "XPPConfig");
 async function resolveConfig(plugin, options) {
   if (plugin.config) {
-    return checkConfig(await configFromValue(plugin.config, 'plugin option "config"', options), 'plugin option "config"');
+    return checkConfig(await configFromValue(plugin.config, sourceOf(plugin, "config"), options), sourceOf(plugin, "config"));
   }
   if (isFoldersOnly(plugin) && plugin.packages) {
     if (!options.configsFolder) {
@@ -1752,7 +1891,7 @@ async function resolveConfig(plugin, options) {
       xrefServer: plugin.xrefServer,
       xrefDatabase: plugin.xrefDatabase
     }, options.configsFolder, projectDirectory(options));
-    return checkConfig(file, "folders (plugin options)");
+    return checkConfig(file, plugin.sources?.packagesFolder?.startsWith("settings file") ? "folders (settings file)" : "folders (plugin options)");
   }
   if (plugin.customFolder || plugin.xrefServer || plugin.xrefDatabase) {
     throw new LauncherError("The custom metadata folder and cross-reference database options need the PackagesLocalDirectory option too.", await configHint());
@@ -1766,7 +1905,7 @@ async function resolveConfig(plugin, options) {
     return checkConfig(await configFromValue(fromEnv, "XPP_CONFIG", options), "XPP_CONFIG");
   }
   const registered = await (options.readRegistry ?? readRegistryValue2)("CurrentMetadataConfig");
-  if (registered && /\.json$/i.test(registered) && (0, import_fs10.existsSync)(registered)) {
+  if (registered && /\.json$/i.test(registered) && (0, import_fs11.existsSync)(registered)) {
     return checkConfig(registered, "registry CurrentMetadataConfig");
   }
   if (options.localConfigFolder) {
@@ -1782,16 +1921,16 @@ function pluginActiveConfig(stateFile) {
     return void 0;
   }
   try {
-    const active = JSON.parse((0, import_fs10.readFileSync)(stateFile, "utf8"))?.active;
-    return typeof active === "string" && /\.json$/i.test(active) && (0, import_fs10.existsSync)(active) ? active : void 0;
+    const active = JSON.parse((0, import_fs11.readFileSync)(stateFile, "utf8"))?.active;
+    return typeof active === "string" && /\.json$/i.test(active) && (0, import_fs11.existsSync)(active) ? active : void 0;
   } catch {
     return void 0;
   }
 }
 async function configFromValue(value, origin, options) {
   if (/[\\/]/.test(value) || /\.json$/i.test(value)) {
-    const file = /[\\/]/.test(value) ? path11.resolve(projectDirectory(options), value) : path11.join(xppConfigFolder(), value);
-    if (!(0, import_fs10.existsSync)(file)) {
+    const file = /[\\/]/.test(value) ? path12.resolve(projectDirectory(options), value) : path12.join(xppConfigFolder(), value);
+    if (!(0, import_fs11.existsSync)(file)) {
       throw new LauncherError(`The configuration in ${origin} does not exist: ${file}`, await configHint());
     }
     return file;
@@ -1812,28 +1951,28 @@ async function checkConfig(configFile, source) {
     throw new LauncherError(`The configuration ${configFile} (${source}) is not readable JSON: ${err.message}`);
   }
   const frameworkDirectory = typeof json?.FrameworkDirectory === "string" ? json.FrameworkDirectory : "";
-  if (!frameworkDirectory || !(0, import_fs10.existsSync)(path11.join(frameworkDirectory, "bin"))) {
+  if (!frameworkDirectory || !(0, import_fs11.existsSync)(path12.join(frameworkDirectory, "bin"))) {
     throw new LauncherError(
       `The configuration ${configFile} (${source}) points to a missing PackagesLocalDirectory: "${frameworkDirectory}".`,
       "Download the metadata again (Connect to environment in F&O Studio for VS Code or Visual Studio), or choose another configuration."
     );
   }
-  const version2 = /___(\d+(?:\.\d+)+)\.json$/i.exec(path11.basename(configFile))?.[1];
-  return { configFile: path11.resolve(configFile), source, frameworkDirectory, applicationVersion: version2 };
+  const version2 = /___(\d+(?:\.\d+)+)\.json$/i.exec(path12.basename(configFile))?.[1];
+  return { configFile: path12.resolve(configFile), source, frameworkDirectory, applicationVersion: version2 };
 }
 async function configHint() {
   const names = (await listConfigurations().catch(() => [])).map((c) => `${c.name}___${c.applicationVersion}`);
   const known = names.length ? ` Configurations on this machine: ${names.slice(0, 15).join(", ")}${names.length > 15 ? `, and ${names.length - 15} more` : ""}.` : ` No configurations in ${xppConfigFolder()}.`;
-  return 'F&O Studio needs D365FO metadata. Two ways to give it: (1) connect to your environment: the fno-cloud tool xpp_connect_environment (or xpp_select_environment for one already on this machine), F&O Studio for VS Code or Visual Studio download the metadata and register it (registry value CurrentMetadataConfig); (2) give the folders: the option "PackagesLocalDirectory" (required), optionally the custom metadata folder and the cross-reference database. An XPPConfig file or configuration name also works (option "config" or XPP_CONFIG).' + known;
+  return 'F&O Studio needs D365FO metadata. Two ways to give it: (1) connect to your environment: the fno-cloud tool xpp_connect_environment (or xpp_select_environment for one already on this machine), F&O Studio for VS Code or Visual Studio download the metadata and register it (registry value CurrentMetadataConfig); (2) give the folders: the option "PackagesLocalDirectory" (required), optionally the custom metadata folder and the cross-reference database. An XPPConfig file or configuration name also works (option "config" or XPP_CONFIG). Without a plugin options dialog (Claude Desktop), the fno-cloud tool fno_configure saves these in %LOCALAPPDATA%\\fno-studio\\settings.json.' + known;
 }
 function resolveProject(plugin, options) {
   const dir = projectDirectory(options);
   const search = !options.desktop || !!clean(options.env.CLAUDE_PROJECT_DIR);
-  for (const [value, source] of [[plugin.project, 'plugin option "project"'], [clean(options.env.XPP_PROJECT), "XPP_PROJECT"]]) {
+  for (const [value, source] of [[plugin.project, sourceOf(plugin, "project")], [clean(options.env.XPP_PROJECT), "XPP_PROJECT"]]) {
     if (!value) {
       continue;
     }
-    const file = path11.resolve(dir, value);
+    const file = path12.resolve(dir, value);
     if (!/\.rnrproj$/i.test(file) || !isFile(file)) {
       throw new LauncherError(`The project in ${source} is not an existing .rnrproj file: ${file}`);
     }
@@ -1854,16 +1993,16 @@ function findProjects(root, limit, maxDepth = 4, maxFolders = 2e3) {
       }
       let entries;
       try {
-        entries = (0, import_fs10.readdirSync)(dir, { withFileTypes: true });
+        entries = (0, import_fs11.readdirSync)(dir, { withFileTypes: true });
       } catch {
         continue;
       }
       entries.sort((a, b) => a.name.localeCompare(b.name));
       for (const entry of entries) {
         if (entry.isFile() && /\.rnrproj$/i.test(entry.name) && found.length < limit) {
-          found.push(path11.join(dir, entry.name));
+          found.push(path12.join(dir, entry.name));
         } else if (entry.isDirectory() && !entry.name.startsWith(".") && !SkippedFolders.has(entry.name.toLowerCase())) {
-          next.push(path11.join(dir, entry.name));
+          next.push(path12.join(dir, entry.name));
         }
       }
     }
@@ -1874,21 +2013,21 @@ function findProjects(root, limit, maxDepth = 4, maxFolders = 2e3) {
 function resolveRules(plugin, options) {
   const dir = projectDirectory(options);
   if (plugin.rules) {
-    const file2 = path11.resolve(dir, plugin.rules);
+    const file2 = path12.resolve(dir, plugin.rules);
     if (!isFile(file2)) {
-      throw new LauncherError(`The rules file in plugin option "rules" does not exist: ${file2}`);
+      throw new LauncherError(`The rules file in ${sourceOf(plugin, "rules")} does not exist: ${file2}`);
     }
-    return { file: file2, source: 'plugin option "rules"' };
+    return { file: file2, source: sourceOf(plugin, "rules") };
   }
   if (options.desktop && !clean(options.env.CLAUDE_PROJECT_DIR)) {
     return void 0;
   }
-  const file = path11.join(dir, RulesFile);
+  const file = path12.join(dir, RulesFile);
   return isFile(file) ? { file, source: `${RulesFile} in the project folder` } : void 0;
 }
 function isFile(file) {
   try {
-    return (0, import_fs10.statSync)(file).isFile();
+    return (0, import_fs11.statSync)(file).isFile();
   } catch {
     return false;
   }
@@ -1898,8 +2037,8 @@ function isFile(file) {
 var Environments = class {
   constructor(options) {
     this.options = options;
-    this.configsFolder = path12.join(options.root, "configs");
-    this.stateFile = path12.join(this.configsFolder, "environments.json");
+    this.configsFolder = path13.join(options.root, "configs");
+    this.stateFile = path13.join(this.configsFolder, "environments.json");
   }
   options;
   configsFolder;
@@ -1908,17 +2047,17 @@ var Environments = class {
   dataverseUrls = /* @__PURE__ */ new Map();
   async state() {
     try {
-      const json = JSON.parse(await import_fs11.promises.readFile(this.stateFile, "utf8"));
+      const json = JSON.parse(await import_fs12.promises.readFile(this.stateFile, "utf8"));
       return { active: typeof json.active === "string" ? json.active : void 0, environments: json.environments ?? {} };
     } catch {
       return { environments: {} };
     }
   }
   async saveState(state) {
-    await import_fs11.promises.mkdir(this.configsFolder, { recursive: true });
+    await import_fs12.promises.mkdir(this.configsFolder, { recursive: true });
     const temp = `${this.stateFile}.${process.pid}.tmp`;
-    await import_fs11.promises.writeFile(temp, JSON.stringify(state, null, 2), "utf8");
-    await import_fs11.promises.rename(temp, this.stateFile);
+    await import_fs12.promises.writeFile(temp, JSON.stringify(state, null, 2), "utf8");
+    await import_fs12.promises.rename(temp, this.stateFile);
   }
   /** Records an environment set up (or selected) by the plugin and makes it the active one. */
   async remember(record) {
@@ -1948,7 +2087,7 @@ var Environments = class {
         env: this.options.env,
         cwd: this.options.cwd,
         readRegistry: (name) => this.readRegistry(name),
-        localConfigFolder: path12.join(this.options.root, "config"),
+        localConfigFolder: path13.join(this.options.root, "config"),
         pluginStateFile: this.stateFile
       });
       return { configFile: resolved.configFile, source: resolved.source };
@@ -1999,7 +2138,7 @@ var Environments = class {
     const records = Object.values(state.environments);
     lines.push(records.length ? "Connected by the plugin:" : "Connected by the plugin: none yet.");
     for (const r of records.slice(0, 20)) {
-      const missing = (0, import_fs11.existsSync)(r.configFile) ? "" : " (configuration missing: connect again)";
+      const missing = (0, import_fs12.existsSync)(r.configFile) ? "" : " (configuration missing: connect again)";
       lines.push(`  ${sameFile(r.configFile, activeFile) ? "*" : " "} ${r.org}  ${r.applicationVersion ?? ""}  ${r.dataverseUrl}  ${r.configFile}${missing}`);
     }
     const registered = await this.readRegistry("CurrentMetadataConfig").catch(() => void 0);
@@ -2021,7 +2160,7 @@ var Environments = class {
     const state = await this.state();
     const wanted = value.trim().toLowerCase();
     const record = Object.values(state.environments).find((r) => r.org === wanted || sameFile(r.configFile, value));
-    if (record && (0, import_fs11.existsSync)(record.configFile)) {
+    if (record && (0, import_fs12.existsSync)(record.configFile)) {
       await this.setActive(record.configFile);
       return { configFile: record.configFile, org: record.org };
     }
@@ -2040,7 +2179,7 @@ var Environments = class {
   }
 };
 function sameFile(a, b) {
-  return !!a && !!b && path12.resolve(a).toLowerCase() === path12.resolve(b).toLowerCase();
+  return !!a && !!b && path13.resolve(a).toLowerCase() === path13.resolve(b).toLowerCase();
 }
 
 // src/cloud/mcp.ts
@@ -2250,12 +2389,9 @@ function checkType(property, value, name) {
 }
 
 // src/cloud/options.ts
-function isTrue(value) {
-  return /^(1|true|yes|on)$/i.test(clean(value) ?? "");
-}
 function cloudOptions(env) {
   return {
-    allowData: isTrue(env.FNO_STUDIO_ALLOW_DATA),
+    allowData: isTrue(resolveOptions(env).allowData.value),
     root: cacheRoot(env),
     problems: []
   };
@@ -2263,8 +2399,8 @@ function cloudOptions(env) {
 
 // src/cloud/operations.ts
 var import_crypto4 = require("crypto");
-var import_fs12 = require("fs");
-var path13 = __toESM(require("path"));
+var import_fs13 = require("fs");
+var path14 = __toESM(require("path"));
 var MaxLines = 200;
 var ShownLines = 15;
 var MaxWaitSeconds = 60;
@@ -2350,10 +2486,10 @@ var Operations = class {
     try {
       await Promise.race([
         this.done.get(id),
-        new Promise((resolve11) => {
-          timer = setTimeout(resolve11, seconds * 1e3);
+        new Promise((resolve13) => {
+          timer = setTimeout(resolve13, seconds * 1e3);
         }),
-        new Promise((resolve11) => signal?.addEventListener("abort", () => resolve11(), { once: true }))
+        new Promise((resolve13) => signal?.addEventListener("abort", () => resolve13(), { once: true }))
       ]);
     } finally {
       clearTimeout(timer);
@@ -2411,11 +2547,11 @@ var Operations = class {
       return;
     }
     try {
-      (0, import_fs12.mkdirSync)(path13.dirname(this.logFile), { recursive: true });
-      if (((0, import_fs12.statSync)(this.logFile, { throwIfNoEntry: false })?.size ?? 0) > MaxLogBytes) {
-        (0, import_fs12.renameSync)(this.logFile, `${this.logFile}.1`);
+      (0, import_fs13.mkdirSync)(path14.dirname(this.logFile), { recursive: true });
+      if (((0, import_fs13.statSync)(this.logFile, { throwIfNoEntry: false })?.size ?? 0) > MaxLogBytes) {
+        (0, import_fs13.renameSync)(this.logFile, `${this.logFile}.1`);
       }
-      (0, import_fs12.appendFileSync)(this.logFile, `${(/* @__PURE__ */ new Date()).toISOString()} ${op.id} ${op.kind} ${what} ${redact(text).replace(/\s+/g, " ").slice(0, 300)}
+      (0, import_fs13.appendFileSync)(this.logFile, `${(/* @__PURE__ */ new Date()).toISOString()} ${op.id} ${op.kind} ${what} ${redact(text).replace(/\s+/g, " ").slice(0, 300)}
 `);
     } catch {
     }
@@ -2542,12 +2678,12 @@ var PrivateServer = class {
       return Promise.reject(new Error("The F&O Studio server is not running."));
     }
     const id = this.nextId++;
-    return new Promise((resolve11, reject) => {
+    return new Promise((resolve13, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new Error(`The F&O Studio server did not answer ${method} within ${Math.round(timeoutMs / 1e3)} s.`));
       }, timeoutMs);
-      this.pending.set(id, { resolve: resolve11, reject, timer });
+      this.pending.set(id, { resolve: resolve13, reject, timer });
       child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
     });
   }
@@ -2582,8 +2718,8 @@ var PrivateServer = class {
 };
 
 // src/cloud/tools.ts
-var import_fs18 = require("fs");
-var path19 = __toESM(require("path"));
+var import_fs20 = require("fs");
+var path21 = __toESM(require("path"));
 
 // upstream/xpp-vscode/core/src/data/client.ts
 var import_crypto5 = require("crypto");
@@ -2827,9 +2963,9 @@ function formatReconciliationMarkdown(results, passed, failed) {
 
 // upstream/xpp-vscode/core/src/environment/prerequisites.ts
 var import_child_process6 = require("child_process");
-var import_fs13 = require("fs");
-var os4 = __toESM(require("os"));
-var path14 = __toESM(require("path"));
+var import_fs14 = require("fs");
+var os5 = __toESM(require("os"));
+var path15 = __toESM(require("path"));
 var DotNet48Release = 528040;
 var MinimumWindowsBuild = 17134;
 var SetupFreeBytes = 16 * 1024 ** 3;
@@ -2848,7 +2984,7 @@ async function findCrossReferenceServer(serverExe, preferred, probe = {}) {
 }
 function sqlServiceAccount(server) {
   const [host, instance, ...rest] = server.trim().split("\\");
-  const local = /^(\.|\(local\)|localhost)$/i.test(host) || host.toLowerCase() === os4.hostname().toLowerCase();
+  const local = /^(\.|\(local\)|localhost)$/i.test(host) || host.toLowerCase() === os5.hostname().toLowerCase();
   if (!local || rest.length || /[,:]/.test(server)) {
     return void 0;
   }
@@ -2906,17 +3042,17 @@ async function checkPrerequisites(options = {}) {
       id: "diskSpace",
       label: `${gb(required)} GB free disk space`,
       ok,
-      detail: `${gb(free)} GB free on ${path14.parse(folder).root}${ok ? "" : `: free up ${gb(required - free)} GB`}`
+      detail: `${gb(free)} GB free on ${path15.parse(folder).root}${ok ? "" : `: free up ${gb(required - free)} GB`}`
     });
   }
   return result;
 }
 function run2(file, args) {
-  return new Promise((resolve11, reject) => (0, import_child_process6.execFile)(
+  return new Promise((resolve13, reject) => (0, import_child_process6.execFile)(
     file,
     args,
     { windowsHide: true, timeout: 12e4 },
-    (err, stdout, stderr2) => err ? reject(new Error(`${stdout}${stderr2}`.trim() || err.message)) : resolve11(`${stdout}${stderr2}`)
+    (err, stdout, stderr2) => err ? reject(new Error(`${stdout}${stderr2}`.trim() || err.message)) : resolve13(`${stdout}${stderr2}`)
   ));
 }
 async function regValues(key) {
@@ -2924,13 +3060,13 @@ async function regValues(key) {
 }
 var systemProbe = {
   async windowsBuild() {
-    return Number(os4.release().split(".")[2] ?? 0);
+    return Number(os5.release().split(".")[2] ?? 0);
   },
   is64Bit() {
     return process.arch === "x64" || process.env.PROCESSOR_ARCHITEW6432 === "AMD64" || process.env.PROCESSOR_ARCHITECTURE === "AMD64" || process.arch === "arm64";
   },
   tarExists() {
-    return (0, import_fs13.existsSync)(path14.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe"));
+    return (0, import_fs14.existsSync)(path15.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe"));
   },
   async dotnetRelease() {
     const text = await regValues("HKLM\\SOFTWARE\\Microsoft\\NET Framework Setup\\NDP\\v4\\Full");
@@ -2939,7 +3075,7 @@ var systemProbe = {
   },
   async sqlLocalDbExe() {
     const text = await regValues("HKLM\\SOFTWARE\\Microsoft\\Microsoft SQL Server Local DB\\Installed Versions");
-    const candidates = [...text.matchAll(/InstanceAPIPath\s+REG_SZ\s+(.+)/gi)].map((m) => path14.join(path14.dirname(path14.dirname(path14.dirname(m[1].trim()))), "Tools", "Binn", "SqlLocalDB.exe")).filter(import_fs13.existsSync).sort((a, b) => b.localeCompare(a, void 0, { numeric: true }));
+    const candidates = [...text.matchAll(/InstanceAPIPath\s+REG_SZ\s+(.+)/gi)].map((m) => path15.join(path15.dirname(path15.dirname(path15.dirname(m[1].trim()))), "Tools", "Binn", "SqlLocalDB.exe")).filter(import_fs14.existsSync).sort((a, b) => b.localeCompare(a, void 0, { numeric: true }));
     return candidates[0];
   },
   async sqlInstances() {
@@ -2948,72 +3084,72 @@ var systemProbe = {
     return names.sort((a, b) => a.toUpperCase() === "MSSQLSERVER" ? -1 : b.toUpperCase() === "MSSQLSERVER" ? 1 : a.localeCompare(b)).map((n) => n.toUpperCase() === "MSSQLSERVER" ? "." : `.\\${n}`);
   },
   sqlReachable(serverExe, server) {
-    return new Promise((resolve11) => (0, import_child_process6.execFile)(serverExe, ["--sql-check", server], { windowsHide: true, timeout: 12e4 }, (_err, stdout) => {
+    return new Promise((resolve13) => (0, import_child_process6.execFile)(serverExe, ["--sql-check", server], { windowsHide: true, timeout: 12e4 }, (_err, stdout) => {
       try {
         const json = JSON.parse(stdout.trim().split("\n").pop() ?? "{}");
-        resolve11({ ok: json.ok === true, message: json.message });
+        resolve13({ ok: json.ok === true, message: json.message });
       } catch {
-        resolve11({ ok: false, message: stdout.trim() || "no answer" });
+        resolve13({ ok: false, message: stdout.trim() || "no answer" });
       }
     }));
   },
   async freeBytes(folder) {
     let probeAt = folder;
-    while (!(0, import_fs13.existsSync)(probeAt) && path14.dirname(probeAt) !== probeAt) {
-      probeAt = path14.dirname(probeAt);
+    while (!(0, import_fs14.existsSync)(probeAt) && path15.dirname(probeAt) !== probeAt) {
+      probeAt = path15.dirname(probeAt);
     }
-    const disk = await import_fs13.promises.statfs(probeAt);
+    const disk = await import_fs14.promises.statfs(probeAt);
     return disk.bavail * disk.bsize;
   }
 };
 
 // upstream/xpp-vscode/core/src/environment/setup.ts
 var import_child_process7 = require("child_process");
-var import_fs15 = require("fs");
-var os5 = __toESM(require("os"));
-var path16 = __toESM(require("path"));
+var import_fs16 = require("fs");
+var os6 = __toESM(require("os"));
+var path17 = __toESM(require("path"));
 var import_stream = require("stream");
 var import_promises = require("stream/promises");
 
 // upstream/xpp-vscode/core/src/environment/configurations.ts
-var import_fs14 = require("fs");
-var path15 = __toESM(require("path"));
+var import_fs15 = require("fs");
+var path16 = __toESM(require("path"));
 async function runtimeFoldersInUse(configFolder, except) {
   const used = /* @__PURE__ */ new Map();
-  for (const file of await import_fs14.promises.readdir(configFolder).catch(() => [])) {
-    const full = path15.join(configFolder, file);
+  for (const file of await import_fs15.promises.readdir(configFolder).catch(() => [])) {
+    const full = path16.join(configFolder, file);
     if (!/\.json$/i.test(file) || except && samePath(full, except)) {
       continue;
     }
     const json = await readConfig(full).catch(() => void 0);
     if (typeof json?.RuntimePackagesDirectory === "string") {
-      used.set(path15.resolve(json.RuntimePackagesDirectory).toLowerCase(), json.ModelStoreFolder);
+      used.set(path16.resolve(json.RuntimePackagesDirectory).toLowerCase(), json.ModelStoreFolder);
     }
   }
   return used;
 }
 async function freeRuntimeFolder(base, configFolder, except, preferred) {
   const used = await runtimeFoldersInUse(configFolder, except);
-  const isFree = (folder) => !used.has(path15.resolve(folder).toLowerCase());
+  const isFree = (folder) => !used.has(path16.resolve(folder).toLowerCase());
   if (preferred && isFree(preferred)) {
     return preferred;
   }
   for (let i = 0; ; i++) {
     const folder = i ? `${base}${i}` : base;
-    if (isFree(folder) && (except || !(0, import_fs14.existsSync)(folder))) {
+    if (isFree(folder) && (except || !(0, import_fs15.existsSync)(folder))) {
       return folder;
     }
   }
 }
 async function createRuntimeLinks(folder, referenceFolders, customFolder, frameworkBin, options = { replace: true }) {
-  if (options.replace && (0, import_fs14.existsSync)(folder)) {
-    await import_fs14.promises.rm(folder, { recursive: true, force: true }).catch(() => void 0);
+  if (options.replace && (0, import_fs15.existsSync)(folder)) {
+    await import_fs15.promises.rm(folder, { recursive: true, force: true }).catch(() => void 0);
   }
   let target = folder;
-  for (let i = 1; (0, import_fs14.existsSync)(target); i++) {
+  for (let i = 1; (0, import_fs15.existsSync)(target); i++) {
     target = `${folder}${i}`;
   }
-  await import_fs14.promises.mkdir(target, { recursive: true });
+  await import_fs15.promises.mkdir(target, { recursive: true });
   const used = /* @__PURE__ */ new Set();
   const unique = (name) => {
     let n = name;
@@ -3025,21 +3161,21 @@ async function createRuntimeLinks(folder, referenceFolders, customFolder, framew
   };
   const links = [
     ["bin", frameworkBin],
-    ...referenceFolders.map((r) => [path15.basename(r.replace(/[\\/]+$/, "")), r]),
-    ["ZZZZ__" + path15.basename(customFolder.replace(/[\\/]+$/, "")), customFolder]
+    ...referenceFolders.map((r) => [path16.basename(r.replace(/[\\/]+$/, "")), r]),
+    ["ZZZZ__" + path16.basename(customFolder.replace(/[\\/]+$/, "")), customFolder]
   ].map(([name, source]) => [unique(name), source]);
   try {
     for (const [name, source] of links) {
-      await import_fs14.promises.symlink(source, path15.join(target, name), "junction");
+      await import_fs15.promises.symlink(source, path16.join(target, name), "junction");
     }
   } catch (err) {
-    await import_fs14.promises.rm(target, { recursive: true, force: true }).catch(() => void 0);
+    await import_fs15.promises.rm(target, { recursive: true, force: true }).catch(() => void 0);
     throw err;
   }
   return target;
 }
 function samePath(a, b) {
-  return path15.resolve(a).replace(/[\\/]+$/, "").toLowerCase() === path15.resolve(b).replace(/[\\/]+$/, "").toLowerCase();
+  return path16.resolve(a).replace(/[\\/]+$/, "").toLowerCase() === path16.resolve(b).replace(/[\\/]+$/, "").toLowerCase();
 }
 
 // upstream/xpp-vscode/core/src/environment/ude.ts
@@ -3155,12 +3291,12 @@ async function runUdeSetup(dataverseUrl, options) {
   step(`Environment ${env.finOpsUrl}, application ${env.applicationVersion}.`);
   const orgName2 = new URL(dataverseUrl).hostname.split(".")[0];
   const dynamics365 = dynamics365Folder();
-  const versionPath = path16.join(dynamics365, env.applicationVersion);
-  const pld = path16.join(versionPath, "PackagesLocalDirectory");
+  const versionPath = path17.join(dynamics365, env.applicationVersion);
+  const pld = path17.join(versionPath, "PackagesLocalDirectory");
   const serverExe = options.serverExe;
-  const configFolder = path16.join(dynamics365, "XPPConfig");
-  const configFile = path16.join(configFolder, `${orgName2}___${env.applicationVersion}.json`);
-  const existing = (0, import_fs15.existsSync)(configFile) ? JSON.parse((await import_fs15.promises.readFile(configFile, "utf8")).replace(/^\uFEFF/, "")) : {};
+  const configFolder = path17.join(dynamics365, "XPPConfig");
+  const configFile = path17.join(configFolder, `${orgName2}___${env.applicationVersion}.json`);
+  const existing = (0, import_fs16.existsSync)(configFile) ? JSON.parse((await import_fs16.promises.readFile(configFile, "utf8")).replace(/^\uFEFF/, "")) : {};
   step("Finding a SQL Server for the cross-reference database\u2026", "sql");
   const sqlServer = await findCrossReferenceServer(
     serverExe,
@@ -3171,53 +3307,53 @@ async function runUdeSetup(dataverseUrl, options) {
     throw new Error(`No SQL Server on this machine accepts a Windows-authentication connection (LocalDB: ${sql.message}). Run Check Prerequisites to install SQL Server Express LocalDB.`);
   }
   step(`Cross-reference database server: ${sqlServer}`);
-  await import_fs15.promises.mkdir(versionPath, { recursive: true });
-  if (!(0, import_fs15.existsSync)(pld)) {
-    const disk = await import_fs15.promises.statfs(path16.parse(versionPath).root);
+  await import_fs16.promises.mkdir(versionPath, { recursive: true });
+  if (!(0, import_fs16.existsSync)(pld)) {
+    const disk = await import_fs16.promises.statfs(path17.parse(versionPath).root);
     const free = disk.bavail * disk.bsize;
     if (free < RequiredFreeBytes) {
-      throw new Error(`At least 16 GB free disk space is needed on ${path16.parse(versionPath).root}; ${(free / 1024 ** 3).toFixed(1)} GB is available.`);
+      throw new Error(`At least 16 GB free disk space is needed on ${path17.parse(versionPath).root}; ${(free / 1024 ** 3).toFixed(1)} GB is available.`);
     }
   }
   const xrefReady = !!existing.CrossReferencesDatabaseName && (await runJson(serverExe, ["--sql-check", sqlServer, existing.CrossReferencesDatabaseName])).exists === true;
   step("Checking what is already on this machine\u2026", "download");
   for (const asset of ClientAssets) {
-    const target = path16.join(versionPath, asset.file);
-    const done = asset.resource === "systemmetadata" ? (0, import_fs15.existsSync)(pld) : asset.resource === "crossreference" ? xrefReady : (0, import_fs15.existsSync)(path16.join(versionPath, "FinOpsTools"));
-    if (done || (0, import_fs15.existsSync)(target)) {
+    const target = path17.join(versionPath, asset.file);
+    const done = asset.resource === "systemmetadata" ? (0, import_fs16.existsSync)(pld) : asset.resource === "crossreference" ? xrefReady : (0, import_fs16.existsSync)(path17.join(versionPath, "FinOpsTools"));
+    if (done || (0, import_fs16.existsSync)(target)) {
       continue;
     }
     const url = await getAssetDownloadUrl(env, accessToken, asset.resource);
     await download2(url, target, asset.file, step, signal);
   }
-  const zip = path16.join(versionPath, "PackagesLocalDirectory.zip");
+  const zip = path17.join(versionPath, "PackagesLocalDirectory.zip");
   step("Extracting\u2026", "extract");
-  if (!(0, import_fs15.existsSync)(pld) && (0, import_fs15.existsSync)(zip)) {
+  if (!(0, import_fs16.existsSync)(pld) && (0, import_fs16.existsSync)(zip)) {
     step("Extracting PackagesLocalDirectory (this takes several minutes)\u2026");
     await extract(zip, pld, signal);
-    await import_fs15.promises.rm(zip, { force: true });
+    await import_fs16.promises.rm(zip, { force: true });
   }
-  const vsix = path16.join(versionPath, "Microsoft.Dynamics.FinOps.ToolsVS2022.vsix");
-  if ((0, import_fs15.existsSync)(vsix) && !(0, import_fs15.existsSync)(path16.join(versionPath, "FinOpsTools", "extension.vsixmanifest"))) {
+  const vsix = path17.join(versionPath, "Microsoft.Dynamics.FinOps.ToolsVS2022.vsix");
+  if ((0, import_fs16.existsSync)(vsix) && !(0, import_fs16.existsSync)(path17.join(versionPath, "FinOpsTools", "extension.vsixmanifest"))) {
     step("Extracting the FinOps tools (language server, debugger proxy)\u2026");
-    await extract(vsix, path16.join(versionPath, "FinOpsTools"), signal);
+    await extract(vsix, path17.join(versionPath, "FinOpsTools"), signal);
   }
   const others = await listConfigurations(orgName2.toLowerCase()).catch(() => []);
   const previous = others.find((c) => c.canonical && c.configFile.toLowerCase() !== configFile.toLowerCase());
   const previousJson = previous ? await readConfig(previous.configFile).catch(() => ({})) : {};
   const own = (key) => [existing[key], previousJson[key]].find((v) => typeof v === "string" && v.trim());
   const customFolder = own("ModelStoreFolder") ?? await customMetadataFolder(options.activeEnvironment, orgName2.toLowerCase());
-  await import_fs15.promises.mkdir(configFolder, { recursive: true });
+  await import_fs16.promises.mkdir(configFolder, { recursive: true });
   let xrefName = existing.CrossReferencesDatabaseName ?? `XRef_${orgName2}${env.applicationVersion.replace(/\./g, "")}`;
-  const bak = path16.join(versionPath, "DYNAMICSXREFDB.bak");
+  const bak = path17.join(versionPath, "DYNAMICSXREFDB.bak");
   step(xrefReady ? "Cross-reference database already restored." : "Restoring the cross-reference database\u2026", "restore");
-  if (!xrefReady && (0, import_fs15.existsSync)(bak)) {
+  if (!xrefReady && (0, import_fs16.existsSync)(bak)) {
     xrefName = `XRef_${orgName2}${env.applicationVersion.replace(/\./g, "")}`;
     for (let i = 1; (await runJson(serverExe, ["--sql-check", sqlServer, xrefName])).exists && i <= 5; i++) {
       xrefName = `XRef_${orgName2}${env.applicationVersion.replace(/\./g, "")}_${i}`;
     }
-    const dataFolder = path16.join(configFolder, path16.basename(configFile, ".json"));
-    await import_fs15.promises.mkdir(dataFolder, { recursive: true });
+    const dataFolder = path17.join(configFolder, path17.basename(configFile, ".json"));
+    await import_fs16.promises.mkdir(dataFolder, { recursive: true });
     const accounts = ["*S-1-5-20", sqlServiceAccount(sqlServer)].filter((a) => !!a);
     for (const folder of [dynamics365, versionPath, dataFolder]) {
       for (const account of accounts) {
@@ -3229,15 +3365,15 @@ async function runUdeSetup(dataverseUrl, options) {
     if (!restore.ok) {
       throw new Error(`Cross-reference restore failed: ${restore.message}`);
     }
-    await import_fs15.promises.rm(bak, { force: true });
+    await import_fs16.promises.rm(bak, { force: true });
   }
   step("Creating runtime package links\u2026", "configure");
-  const runtimeBase = path16.join(dynamics365, "RuntimeSymLinks", orgName2);
+  const runtimeBase = path17.join(dynamics365, "RuntimeSymLinks", orgName2);
   const runtimeFolder = await createRuntimeLinks(
     await freeRuntimeFolder(runtimeBase, configFolder, configFile, typeof existing.RuntimePackagesDirectory === "string" ? existing.RuntimePackagesDirectory : runtimeBase),
     [pld],
     customFolder,
-    path16.join(pld, "bin")
+    path17.join(pld, "bin")
   );
   step("Writing the development configuration\u2026");
   const config = {
@@ -3254,10 +3390,10 @@ async function runUdeSetup(dataverseUrl, options) {
     CrossReferencesDbServerName: sqlServer,
     CrossReferencesDatabaseName: xrefName
   };
-  await import_fs15.promises.writeFile(configFile, JSON.stringify(config, null, 4), "utf8");
+  await import_fs16.promises.writeFile(configFile, JSON.stringify(config, null, 4), "utf8");
   for (const other of others.filter((c) => !c.canonical && compareVersions(c.applicationVersion, env.applicationVersion) < 0)) {
-    const target = path16.join(configFolder, `${other.name}___${env.applicationVersion}.json`);
-    if ((0, import_fs15.existsSync)(target)) {
+    const target = path17.join(configFolder, `${other.name}___${env.applicationVersion}.json`);
+    if ((0, import_fs16.existsSync)(target)) {
       continue;
     }
     try {
@@ -3265,10 +3401,10 @@ async function runUdeSetup(dataverseUrl, options) {
       const otherCustom = typeof json.ModelStoreFolder === "string" && json.ModelStoreFolder.trim() ? json.ModelStoreFolder : customFolder;
       const sharedXref = !json.CrossReferencesDatabaseName || json.CrossReferencesDatabaseName === previousJson.CrossReferencesDatabaseName || json.CrossReferencesDatabaseName === existing.CrossReferencesDatabaseName;
       const otherLinks = await createRuntimeLinks(
-        await freeRuntimeFolder(path16.join(dynamics365, "RuntimeSymLinks", `${orgName2}_${other.name}`), configFolder),
+        await freeRuntimeFolder(path17.join(dynamics365, "RuntimeSymLinks", `${orgName2}_${other.name}`), configFolder),
         [pld],
         otherCustom,
-        path16.join(pld, "bin"),
+        path17.join(pld, "bin"),
         { replace: false }
       );
       const updated = {
@@ -3280,7 +3416,7 @@ async function runUdeSetup(dataverseUrl, options) {
         RuntimePackagesDirectory: otherLinks,
         ...sharedXref ? { CrossReferencesDbServerName: sqlServer, CrossReferencesDatabaseName: xrefName } : {}
       };
-      await import_fs15.promises.writeFile(target, JSON.stringify(updated, null, 4), { encoding: "utf8", flag: "wx" });
+      await import_fs16.promises.writeFile(target, JSON.stringify(updated, null, 4), { encoding: "utf8", flag: "wx" });
       step(`Configuration ${other.name} now has application ${env.applicationVersion}: ${target}`);
     } catch (err) {
       step(`Configuration ${other.name} was not carried over to ${env.applicationVersion}: ${err.message}`);
@@ -3300,7 +3436,7 @@ async function runUdeSetup(dataverseUrl, options) {
 }
 async function registeredConfigurationOf(org) {
   const registered = await readRegistryValue2("CurrentMetadataConfig");
-  if (!registered || !/\.json$/i.test(registered) || !(0, import_fs15.existsSync)(registered)) {
+  if (!registered || !/\.json$/i.test(registered) || !(0, import_fs16.existsSync)(registered)) {
     return void 0;
   }
   const json = await readConfig(registered).catch(() => void 0);
@@ -3308,11 +3444,11 @@ async function registeredConfigurationOf(org) {
 }
 async function customMetadataFolder(activeEnvironment, environmentOrg) {
   const env = await activeEnvironment?.().catch(() => void 0);
-  if (env && !env.local && env.name.toLowerCase() === environmentOrg && env.modelStoreFolder && (0, import_fs15.existsSync)(env.modelStoreFolder)) {
+  if (env && !env.local && env.name.toLowerCase() === environmentOrg && env.modelStoreFolder && (0, import_fs16.existsSync)(env.modelStoreFolder)) {
     return env.modelStoreFolder;
   }
-  const folder = path16.join(path16.parse(os5.homedir()).root, "CustomXppMetadata" + Math.random().toString(36).slice(2, 10));
-  await import_fs15.promises.mkdir(folder, { recursive: true });
+  const folder = path17.join(path17.parse(os6.homedir()).root, "CustomXppMetadata" + Math.random().toString(36).slice(2, 10));
+  await import_fs16.promises.mkdir(folder, { recursive: true });
   return folder;
 }
 async function download2(url, target, label, step, signal) {
@@ -3335,21 +3471,21 @@ async function download2(url, target, label, step, signal) {
         step(`Downloading ${label}: ${total ? Math.floor(received * 100 / total) + "%" : (received / 1024 ** 2).toFixed(0) + " MB"}`);
       }
     });
-    await (0, import_promises.pipeline)(body, (0, import_fs15.createWriteStream)(partial));
+    await (0, import_promises.pipeline)(body, (0, import_fs16.createWriteStream)(partial));
     if (total && received !== total) {
       throw new Error(`Download of ${label} was incomplete (${received} of ${total} bytes).`);
     }
-    await import_fs15.promises.rename(partial, target);
+    await import_fs16.promises.rename(partial, target);
     step(`Downloaded ${label}.`);
   } finally {
     stop();
-    await import_fs15.promises.rm(partial, { force: true }).catch(() => void 0);
+    await import_fs16.promises.rm(partial, { force: true }).catch(() => void 0);
   }
 }
 async function extract(zip, destination, signal) {
-  await import_fs15.promises.mkdir(destination, { recursive: true });
-  await new Promise((resolve11, reject) => {
-    const child = (0, import_child_process7.spawn)(path16.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe"), ["-xf", zip, "-C", destination], { windowsHide: true });
+  await import_fs16.promises.mkdir(destination, { recursive: true });
+  await new Promise((resolve13, reject) => {
+    const child = (0, import_child_process7.spawn)(path17.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe"), ["-xf", zip, "-C", destination], { windowsHide: true });
     const stop = onAbort(signal, () => child.kill());
     let stderr2 = "";
     child.stderr.on("data", (d) => {
@@ -3358,19 +3494,19 @@ async function extract(zip, destination, signal) {
     child.on("error", reject);
     child.on("exit", (code) => {
       stop();
-      code === 0 ? resolve11() : reject(new Error(`Extracting ${path16.basename(zip)} failed: ${stderr2.slice(0, 300)}`));
+      code === 0 ? resolve13() : reject(new Error(`Extracting ${path17.basename(zip)} failed: ${stderr2.slice(0, 300)}`));
     });
   });
 }
 function exec(file, args) {
-  return new Promise((resolve11, reject) => (0, import_child_process7.execFile)(file, args, { windowsHide: true }, (err, stdout) => err ? reject(err) : resolve11(stdout)));
+  return new Promise((resolve13, reject) => (0, import_child_process7.execFile)(file, args, { windowsHide: true }, (err, stdout) => err ? reject(err) : resolve13(stdout)));
 }
 async function runJson(exe, args) {
-  return new Promise((resolve11) => (0, import_child_process7.execFile)(exe, args, { windowsHide: true, timeout: 36e5 }, (_err, stdout) => {
+  return new Promise((resolve13) => (0, import_child_process7.execFile)(exe, args, { windowsHide: true, timeout: 36e5 }, (_err, stdout) => {
     try {
-      resolve11(JSON.parse(stdout.trim().split("\n").pop() ?? "{}"));
+      resolve13(JSON.parse(stdout.trim().split("\n").pop() ?? "{}"));
     } catch {
-      resolve11({ ok: false, message: stdout.trim() || "no output" });
+      resolve13({ ok: false, message: stdout.trim() || "no output" });
     }
   }));
 }
@@ -3378,9 +3514,9 @@ async function runJson(exe, args) {
 // upstream/xpp-vscode/core/src/tests.ts
 var import_child_process8 = require("child_process");
 var import_crypto7 = require("crypto");
-var import_fs16 = require("fs");
-var os6 = __toESM(require("os"));
-var path17 = __toESM(require("path"));
+var import_fs17 = require("fs");
+var os7 = __toESM(require("os"));
+var path18 = __toESM(require("path"));
 var ExecutorUri = "executor://SysTestExecutor/v1";
 var PollSeconds = 5;
 function escapeXml(text) {
@@ -3469,15 +3605,15 @@ function parseTrx(xml) {
   return results;
 }
 async function extractTrx(zipBytes, folder) {
-  await import_fs16.promises.mkdir(folder, { recursive: true });
-  const zipFile = path17.join(folder, "result.zip");
-  await import_fs16.promises.writeFile(zipFile, zipBytes);
+  await import_fs17.promises.mkdir(folder, { recursive: true });
+  const zipFile = path18.join(folder, "result.zip");
+  await import_fs17.promises.writeFile(zipFile, zipBytes);
   const isZip = zipBytes[0] === 80 && zipBytes[1] === 75;
   if (!isZip) {
     return [new TextDecoder().decode(zipBytes)];
   }
-  const target = path17.join(folder, "result");
-  await new Promise((resolve11, reject) => (0, import_child_process8.execFile)(
+  const target = path18.join(folder, "result");
+  await new Promise((resolve13, reject) => (0, import_child_process8.execFile)(
     "powershell",
     [
       "-NoProfile",
@@ -3485,19 +3621,19 @@ async function extractTrx(zipBytes, folder) {
       `Expand-Archive -LiteralPath '${zipFile.replace(/'/g, "''")}' -DestinationPath '${target.replace(/'/g, "''")}' -Force`
     ],
     { windowsHide: true },
-    (err) => err ? reject(err) : resolve11()
+    (err) => err ? reject(err) : resolve13()
   ));
   const trx = [];
   const walk = async (dir) => {
-    for (const entry of await import_fs16.promises.readdir(dir, { withFileTypes: true })) {
-      const full = path17.join(dir, entry.name);
-      if (!path17.resolve(full).startsWith(path17.resolve(target))) {
+    for (const entry of await import_fs17.promises.readdir(dir, { withFileTypes: true })) {
+      const full = path18.join(dir, entry.name);
+      if (!path18.resolve(full).startsWith(path18.resolve(target))) {
         continue;
       }
       if (entry.isDirectory()) {
         await walk(full);
       } else if (entry.name.toLowerCase().endsWith(".trx")) {
-        trx.push(await import_fs16.promises.readFile(full, "utf8"));
+        trx.push(await import_fs17.promises.readFile(full, "utf8"));
       }
     }
   };
@@ -3533,13 +3669,13 @@ async function runTests(request, options) {
   const dataverseUrl = dv.url;
   await ensureEnvironmentReady(dv, "test run");
   const model = options.model;
-  const assemblyPath = path17.join(options.runtimeRoot, model, "bin", `Dynamics.AX.${model}.dll`);
+  const assemblyPath = path18.join(options.runtimeRoot, model, "bin", `Dynamics.AX.${model}.dll`);
   const suiteName = `${model}_0_done.tsx`;
   const suite = buildTestSuite(assemblyPath, tests);
-  const workFolder = path17.join(os6.tmpdir(), "xpp-vscode-tests", String(Date.now()));
-  await import_fs16.promises.mkdir(workFolder, { recursive: true });
-  await import_fs16.promises.writeFile(path17.join(workFolder, suiteName), suite, "utf8");
-  log(`Suite: ${path17.join(workFolder, suiteName)}`);
+  const workFolder = path18.join(os7.tmpdir(), "xpp-vscode-tests", String(Date.now()));
+  await import_fs17.promises.mkdir(workFolder, { recursive: true });
+  await import_fs17.promises.writeFile(path18.join(workFolder, suiteName), suite, "utf8");
+  log(`Suite: ${path18.join(workFolder, suiteName)}`);
   log("Uploading test suite to Dataverse...");
   const created = await dv.send("POST", "msprov_unittestsuites", { msprov_unittestsuitename: suiteName });
   const suiteId = /\(([0-9a-f-]{36})\)/i.exec(created.headers.get("OData-EntityId") ?? "")?.[1];
@@ -3594,10 +3730,10 @@ async function runTests(request, options) {
 }
 
 // src/launcher/status.ts
-var import_fs17 = require("fs");
-var path18 = __toESM(require("path"));
-var pluginRoot = () => path18.resolve(__dirname, "..");
-var manifestFile = () => path18.join(pluginRoot(), "server-manifest.json");
+var import_fs18 = require("fs");
+var path19 = __toESM(require("path"));
+var pluginRoot = () => path19.resolve(__dirname, "..");
+var manifestFile = () => path19.join(pluginRoot(), "server-manifest.json");
 function discoveryOptions(env, cwd = process.cwd()) {
   let fnoStudio;
   try {
@@ -3608,32 +3744,32 @@ function discoveryOptions(env, cwd = process.cwd()) {
   return {
     env,
     cwd,
-    localConfigFolder: fnoStudio && path18.join(fnoStudio, "config"),
-    configsFolder: fnoStudio && path18.join(fnoStudio, "configs"),
-    pluginStateFile: fnoStudio && path18.join(fnoStudio, "configs", "environments.json"),
+    localConfigFolder: fnoStudio && path19.join(fnoStudio, "config"),
+    configsFolder: fnoStudio && path19.join(fnoStudio, "configs"),
+    pluginStateFile: fnoStudio && path19.join(fnoStudio, "configs", "environments.json"),
     desktop: isDesktopHost(env)
   };
 }
 function pluginVersion() {
-  for (const file of [path18.join(pluginRoot(), ".claude-plugin", "plugin.json"), path18.join(pluginRoot(), "manifest.json")]) {
+  for (const file of [path19.join(pluginRoot(), ".claude-plugin", "plugin.json"), path19.join(pluginRoot(), "manifest.json")]) {
     try {
-      return JSON.parse((0, import_fs17.readFileSync)(file, "utf8")).version;
+      return JSON.parse((0, import_fs18.readFileSync)(file, "utf8")).version;
     } catch {
     }
   }
   return void 0;
 }
-var lastStartFile = (env) => path18.join(cacheRoot(env), "last-start.json");
+var lastStartFile = (env) => path19.join(cacheRoot(env), "last-start.json");
 function lastStart(env) {
   try {
-    return JSON.parse((0, import_fs17.readFileSync)(lastStartFile(env), "utf8"));
+    return JSON.parse((0, import_fs18.readFileSync)(lastStartFile(env), "utf8"));
   } catch {
     return void 0;
   }
 }
 function serverStatus(manifest, env) {
   if (env.XPP_SERVER_EXE?.trim()) {
-    return { exe: env.XPP_SERVER_EXE.trim(), source: "XPP_SERVER_EXE", exists: (0, import_fs17.existsSync)(env.XPP_SERVER_EXE.trim()) };
+    return { exe: env.XPP_SERVER_EXE.trim(), source: "XPP_SERVER_EXE", exists: (0, import_fs18.existsSync)(env.XPP_SERVER_EXE.trim()) };
   }
   let cached2;
   try {
@@ -3649,8 +3785,10 @@ async function statusReport(env, cwd = process.cwd()) {
   const result = {
     plugin: pluginVersion(),
     projectDir: options.desktop ? "none (Claude Desktop)" : projectDirectory(options),
-    mode: options.desktop && env.FNO_STUDIO_ALLOW_CHANGES === void 0 ? "set in the F&O Studio extension (lastStart readOnly shows it)" : plugin.allowChanges ? "changes allowed (option allowChanges)" : "read-only (turn on Allow changes, option allowChanges, to make changes)"
+    mode: options.desktop && !plugin.sources?.allowChanges ? "set in the F&O Studio extension (lastStart readOnly shows it)" : plugin.allowChanges ? "changes allowed (option allowChanges)" : "read-only (turn on Allow changes, option allowChanges, to make changes)"
   };
+  result.options = optionSources(env);
+  result.settings = settingsFile(env) ?? "none (LOCALAPPDATA is not set)";
   let ok = true;
   const fail = (key, err) => {
     ok = false;
@@ -3691,6 +3829,153 @@ function format(value) {
     return Object.entries(value).filter(([, v]) => v !== void 0).map(([k, v]) => `${k}: ${v}`).join(" | ");
   }
   return String(value ?? "");
+}
+function optionSources(env) {
+  const values = resolveOptions(env);
+  const out = {};
+  for (const key of OptionKeys) {
+    const v = values[key];
+    const shown = v.value ?? (key === "allowChanges" || key === "allowData" ? "false" : "(empty)");
+    const from = v.from && v.origin !== "settings file" ? ` ${v.from}` : "";
+    out[key] = v.origin === "default" ? `${shown} (default)` : `${shown} (${v.origin}${from})`;
+  }
+  return out;
+}
+
+// src/cloud/configure.ts
+var import_fs19 = require("fs");
+var path20 = __toESM(require("path"));
+var RestartNote = "The fno-studio metadata server reads these settings when it starts: tell the user to quit and reopen Claude Desktop (or start a new Claude Code session, or restart the server with /mcp). fno-cloud uses them from its next call.";
+var isFile2 = (file) => {
+  try {
+    return (0, import_fs19.statSync)(file).isFile();
+  } catch {
+    return false;
+  }
+};
+var isDirectory2 = (dir) => {
+  try {
+    return (0, import_fs19.statSync)(dir).isDirectory();
+  } catch {
+    return false;
+  }
+};
+function userOnlyHint(env) {
+  const file = settingsFile(env) ?? "%LOCALAPPDATA%\\fno-studio\\settings.json";
+  return `Only the user turns these on: they open ${file} in an editor and add "allowChanges": true and/or "allowData": true to the JSON object, for example {"allowChanges": true, "allowData": true} (keep the other entries), save it, then quit and reopen Claude Desktop. In Claude Code the plugin options dialog (/plugin, then the plugin's options) does the same. Never edit that file for them.`;
+}
+function absolutePath(key, value, env) {
+  const expanded = expandEnv(value, env);
+  if (/[\u0000-\u001f]/.test(expanded)) throw invalid(`${key}: control characters are not allowed.`);
+  if (/^[\\/]{2}/.test(expanded)) throw invalid(`${key}: network and device paths (\\\\server\\...) are not allowed; give a local folder.`);
+  if (!path20.isAbsolute(expanded)) throw invalid(`${key}: give an absolute path (C:\\...), not "${value}".`);
+  return path20.resolve(expanded);
+}
+async function checkValue(key, value, env) {
+  switch (key) {
+    case "config": {
+      if (!/[\\/]/.test(value)) {
+        if (/\.json$/i.test(value)) {
+          const file2 = path20.join(xppConfigFolder(), value);
+          if (!isFile2(file2)) throw invalid(`config: no configuration file ${value} in ${xppConfigFolder()}.`);
+          return value;
+        }
+        const names = await listConfigurations().catch(() => []);
+        if (!names.some((c) => c.name.toLowerCase() === value.toLowerCase())) {
+          throw invalid(`config: no configuration named "${value}" in ${xppConfigFolder()}. Known: ${names.slice(0, 10).map((c) => c.name).join(", ") || "none"}.`);
+        }
+        return value;
+      }
+      const file = absolutePath(key, value, env);
+      if (!/\.json$/i.test(file) || !isFile2(file)) throw invalid(`config: not an existing configuration (.json) file: ${file}`);
+      let framework = "";
+      try {
+        framework = JSON.parse((0, import_fs19.readFileSync)(file, "utf8").replace(/^\uFEFF/, ""))?.FrameworkDirectory ?? "";
+      } catch {
+        throw invalid(`config: ${file} is not readable JSON.`);
+      }
+      if (typeof framework !== "string" || !framework || !isDirectory2(path20.join(framework, "bin"))) {
+        throw invalid(`config: ${file} points to a missing PackagesLocalDirectory ("${framework}").`);
+      }
+      return file;
+    }
+    case "project": {
+      const file = absolutePath(key, value, env);
+      if (!/\.rnrproj$/i.test(file) || !isFile2(file)) throw invalid(`project: not an existing .rnrproj file: ${file}`);
+      return file;
+    }
+    case "rules": {
+      const file = absolutePath(key, value, env);
+      if (!isFile2(file)) throw invalid(`rules: the file does not exist: ${file}`);
+      return file;
+    }
+    case "packagesFolder": {
+      const folder = absolutePath(key, value, env);
+      try {
+        return checkFolders({ packages: folder }, folder).packages;
+      } catch (err) {
+        throw invalid(`packagesFolder: ${err.message}`);
+      }
+    }
+    case "customFolder": {
+      const folder = absolutePath(key, value, env);
+      if (!isDirectory2(folder)) throw invalid(`customFolder: the folder does not exist: ${folder}`);
+      return folder;
+    }
+    case "xrefServer":
+      if (!ServerName.test(value)) throw invalid(`xrefServer: not a SQL Server name: "${value}".`);
+      return value;
+    case "xrefDatabase":
+      if (!DatabaseName.test(value)) throw invalid(`xrefDatabase: not a database name: "${value}" (letters, digits, _ . - only).`);
+      return value;
+  }
+}
+async function configure(env, args) {
+  const userOnly = UserOnlyKeys.filter((k) => k in args);
+  if (userOnly.length) {
+    throw new CloudError(
+      "REFUSED",
+      `${userOnly.join(" and ")} can't be set by Claude: turning on changes or business data is the user's own decision. Nothing was saved.`,
+      userOnlyHint(env)
+    );
+  }
+  const unknown = Object.keys(args).filter((k) => !PathOptionKeys.includes(k));
+  if (unknown.length) throw invalid(`unknown setting ${unknown.map((k) => `"${k}"`).join(", ")}; settable: ${PathOptionKeys.join(", ")}.`);
+  const given = PathOptionKeys.filter((k) => args[k] !== void 0);
+  if (!given.length) throw invalid(`give at least one of ${PathOptionKeys.join(", ")} (an empty string clears it).`);
+  const changes = {};
+  for (const key of given) {
+    const raw = args[key];
+    if (typeof raw !== "string") throw invalid(`${key} must be a string.`);
+    const value = raw.trim().replace(/^"(.*)"$/, "$1").trim();
+    if (value.length > 1024) throw invalid(`${key} is longer than 1024 characters.`);
+    changes[key] = value ? await checkValue(key, value, env) : "";
+  }
+  const before = readSettings(env);
+  const merged = { ...before, ...changes };
+  const has = (k) => typeof merged[k] === "string" && !!merged[k];
+  if ((has("customFolder") || has("xrefServer") || has("xrefDatabase")) && !has("packagesFolder") && !resolveOptions(env).packagesFolder.value) {
+    throw invalid("customFolder, xrefServer and xrefDatabase belong to folders mode: set packagesFolder too.");
+  }
+  if (has("xrefServer") && !has("xrefDatabase")) {
+    throw invalid("xrefServer needs xrefDatabase too (the cross-reference database name).");
+  }
+  const file = writeSettings(env, changes);
+  const lines = [`Saved in ${file}:`];
+  for (const key of given) {
+    const old = typeof before[key] === "string" && before[key] ? before[key] : "(empty)";
+    lines.push(`  ${key}: ${old} -> ${changes[key] || "(empty)"}`);
+  }
+  const after = resolveOptions(env);
+  const shadowed = given.filter((k) => after[k].origin !== "settings file" && after[k].origin !== "default");
+  if (shadowed.length) {
+    lines.push(`Note: ${shadowed.map((k) => `${k} (${after[k].origin}${after[k].from ? ` ${after[k].from}` : ""})`).join(", ")} is set by a plugin option, which takes precedence over the settings file; the saved value applies once that option is cleared.`);
+  }
+  if (has("config") && has("packagesFolder")) {
+    lines.push("Note: config and packagesFolder are both set; config wins (folders mode needs config empty).");
+  }
+  lines.push(`NEXT: ${RestartNote}`);
+  return lines.join("\n");
 }
 
 // src/cloud/tools.ts
@@ -3806,6 +4091,25 @@ ${formatEnvironmentStatus(status)}`, Next.status);
         }
         return lines.join("\n");
       }
+    },
+    {
+      name: "fno_configure",
+      title: "Configure F&O Studio",
+      description: "Saves where F&O Studio finds the D365FO metadata and the project, in the F&O Studio settings file (%LOCALAPPDATA%\\fno-studio\\settings.json): the configuration (config), X++ project (project, a .rnrproj), team rules file (rules), or folders mode (packagesFolder = PackagesLocalDirectory, customFolder, xrefServer, xrefDatabase). Use it on Claude Desktop, which has no plugin settings dialog, with values the user gave you; fno_status shows the current values and where each comes from. Every value is checked (files and folders must exist, absolute paths); an empty string clears it. A plugin option set in Claude Code takes precedence over the file. It never turns on changes or business data (allowChanges, allowData): only the user does that by editing the file. The fno-studio metadata server reads the file when it starts, so the user restarts Claude Desktop (or starts a new session) afterwards.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          config: { type: "string", maxLength: 1024, description: "XPPConfig file (absolute path or file name) or configuration name. Empty: clear." },
+          project: { type: "string", maxLength: 1024, description: "Absolute path of the X++ project (.rnrproj). Empty: clear." },
+          rules: { type: "string", maxLength: 1024, description: "Absolute path of the team rules (Markdown) file. Empty: clear." },
+          packagesFolder: { type: "string", maxLength: 1024, description: "Folders mode: PackagesLocalDirectory (absolute). Used when config is empty. Empty: clear." },
+          customFolder: { type: "string", maxLength: 1024, description: "Folders mode: custom metadata folder (absolute). Empty: clear." },
+          xrefServer: { type: "string", maxLength: 256, description: "Folders mode: cross-reference SQL Server, e.g. (LocalDB)\\MSSQLLocalDB. Empty: clear." },
+          xrefDatabase: { type: "string", maxLength: 128, description: "Folders mode: cross-reference database name. Empty: clear." }
+        }
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+      run: async (args) => configure(s.env, args)
     },
     {
       name: "xpp_environments",
@@ -3971,7 +4275,7 @@ Environment: ${a.env.name}, Dataverse ${dv.url}.${tail}${stale}`;
         const timeoutMinutes = typeof args.timeoutMinutes === "number" ? Math.max(1, Math.min(240, args.timeoutMinutes)) : void 0;
         const text = await startAndWait(
           "tests",
-          `Test run (${classes?.join(", ") ?? `project ${path19.basename(info.file)}`}) on ${a.env.name}`,
+          `Test run (${classes?.join(", ") ?? `project ${path21.basename(info.file)}`}) on ${a.env.name}`,
           a.env.name,
           async ({ log, signal }) => {
             const result = await runTests({ classes, methods: args.methods, timeoutMinutes }, {
@@ -4175,7 +4479,7 @@ function summarizeRun(result, stale) {
 }
 async function staleLines(s, a) {
   const store = a.env.modelStoreFolder;
-  if (!store || !(0, import_fs18.existsSync)(store)) {
+  if (!store || !(0, import_fs20.existsSync)(store)) {
     return "";
   }
   const info = await readProject(resolveProjectSafe(s));
@@ -4262,10 +4566,10 @@ ${lines.join("\n")}`,
       activeEnvironment: async () => activeEnv,
       activateInVisualStudio: makeVisualStudioActive
     });
-    const json = JSON.parse((await import_fs18.promises.readFile(xppConfig, "utf8")).replace(/^\uFEFF/, ""));
-    const configFile = path19.join(s.environments.configsFolder, path19.basename(xppConfig));
-    await import_fs18.promises.mkdir(s.environments.configsFolder, { recursive: true });
-    await import_fs18.promises.copyFile(xppConfig, configFile);
+    const json = JSON.parse((await import_fs20.promises.readFile(xppConfig, "utf8")).replace(/^\uFEFF/, ""));
+    const configFile = path21.join(s.environments.configsFolder, path21.basename(xppConfig));
+    await import_fs20.promises.mkdir(s.environments.configsFolder, { recursive: true });
+    await import_fs20.promises.copyFile(xppConfig, configFile);
     await s.environments.remember({
       org,
       dataverseUrl: url,
@@ -4281,12 +4585,13 @@ Configuration: ${configFile} (copy of ${xppConfig}). Metadata: ${json.FrameworkD
 }
 
 // src/cloud/main.ts
-var pluginRoot2 = () => path20.resolve(__dirname, "..");
+var pluginRoot2 = () => path22.resolve(__dirname, "..");
 var stderr = (line) => process.stderr.write(`[fno-cloud] ${redact(line)}
 `);
 var Instructions = `F&O Studio cloud tools (fno-cloud) for a Dynamics 365 Finance & Operations environment: sign-in, environments and their setup, deploy and database sync, SysTest runs and, when the user turned it on, read-only business data.
 Rules:
-- Sign-in is the user's own Azure CLI sign-in (az login in their terminal, completed in their browser). No tool signs in; never run az login yourself, never ask the user for a password, a code, a token or a connection string, and never suggest pasting one into the chat. fno_status shows the account and what F&O Studio resolved (configuration, project, rules, mode, server).
+- Sign-in is the user's own Azure CLI sign-in (az login in their terminal, completed in their browser). No tool signs in; never run az login yourself, never ask the user for a password, a code, a token or a connection string, and never suggest pasting one into the chat. fno_status shows the account and what F&O Studio resolved (configuration, project, rules, mode, server) and where each setting came from.
+- Settings: on Claude Desktop (no plugin settings dialog) save the configuration, project, rules or metadata folders the user gives you with fno_configure; it never turns on changes or business data (allowChanges, allowData), which only the user does by editing the settings file. The metadata server picks up new settings when Claude Desktop restarts or a new session starts.
 - Long operations (deploy, sync, tests, environment setup) return an operation id: poll fno_operation_status (it waits up to 60 s per call).
 - Error results start with a code and end with NEXT: NO ENVIRONMENT, NOT SIGNED IN, NO DATABASE ACCESS, NOT AVAILABLE, BUSY, REFUSED, PREREQUISITES MISSING. Follow the NEXT line; never retry a BUSY environment blindly (xpp_environment_status first).
 - Deploy, database sync, test runs and database credentials only on unified developer environments, never production; ask the user before each deploy, sync, test run, environment setup or credential request.
@@ -4297,7 +4602,7 @@ function createServices(host = {}) {
   const options = cloudOptions(env);
   const signIn = new SignIn(host.az ?? azureCli());
   const environments = host.overrides?.environments ?? new Environments({ root: options.root, env, cwd });
-  const serverExe = host.overrides?.serverExe ?? (async () => (await ensureServer(loadManifest(path20.join(pluginRoot2(), "server-manifest.json")), env, stderr)).exe);
+  const serverExe = host.overrides?.serverExe ?? (async () => (await ensureServer(loadManifest(path22.join(pluginRoot2(), "server-manifest.json")), env, stderr)).exe);
   const configFile = async () => (await environments.activeConfig("The F&O Studio server")).configFile;
   const server = new PrivateServer(host.serverLaunch ?? (async () => ({ command: await serverExe() })), configFile, options.allowData, stderr);
   return {
@@ -4306,19 +4611,19 @@ function createServices(host = {}) {
     cwd,
     signIn,
     environments,
-    operations: new Operations(path20.join(options.root, "operations.log"), stderr),
+    operations: new Operations(path22.join(options.root, "operations.log"), stderr),
     vault: new CredentialVault(),
     server,
-    deployStates: new DeployStates(path20.join(options.root, "deploy-state.json")),
+    deployStates: new DeployStates(path22.join(options.root, "deploy-state.json")),
     serverExe,
     problems: options.problems,
     ...host.overrides
   };
 }
 function version() {
-  for (const file of [path20.join(pluginRoot2(), ".claude-plugin", "plugin.json"), path20.join(pluginRoot2(), "manifest.json")]) {
+  for (const file of [path22.join(pluginRoot2(), ".claude-plugin", "plugin.json"), path22.join(pluginRoot2(), "manifest.json")]) {
     try {
-      return JSON.parse((0, import_fs19.readFileSync)(file, "utf8")).version ?? "0.0.0";
+      return JSON.parse((0, import_fs21.readFileSync)(file, "utf8")).version ?? "0.0.0";
     } catch {
     }
   }
@@ -4369,11 +4674,13 @@ if (require.main === module) {
   Next,
   Operations,
   PrivateServer,
+  RestartNote,
   ResultError,
   SignIn,
   azureCli,
   cloudOptions,
   cloudTools,
+  configure,
   createMcpServer,
   createServices,
   errorText,
@@ -4392,5 +4699,6 @@ if (require.main === module) {
   selectPackages,
   serve,
   summarizeRun,
+  userOnlyHint,
   validate
 });

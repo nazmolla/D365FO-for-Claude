@@ -4,9 +4,11 @@
 // Read-only (the default): the change tools must be absent and a change call refused. --allow-changes: all tools listed.
 // --folders: folders mode, with the folders read from the configuration as if the user had given them (--no-xref: without
 // the cross-reference database; where-used must then say it is unavailable). --server <exe>: a locally built server
-// (XPP_SERVER_EXE); a released server older than --read-only refuses to start read-only.
+// (XPP_SERVER_EXE); a released server older than --read-only refuses to start read-only. --settings: the configuration
+// (and the project with --desktop) come from a settings.json in a scratch FNO_STUDIO_HOME, as fno_configure writes it.
+// The user's own %LOCALAPPDATA%\fno-studio\settings.json is never read: FNO_STUDIO_HOME always points into .scratch.
 // Usage: node scripts/e2e.js [--config <XPPConfig json>] [--project <rnrproj>] [--cache <folder>] [--expect-download]
-//        [--server <exe>] [--allow-changes] [--folders [--no-xref]] [--desktop]   (env FNO_E2E_SERVER = --server)
+//        [--server <exe>] [--allow-changes] [--folders [--no-xref]] [--desktop] [--settings]   (env FNO_E2E_SERVER = --server)
 // The project is copied into .scratch/e2e first, so the original is never changed. Never point it at a configuration
 // whose custom metadata folder is a real project's repository.
 'use strict';
@@ -28,6 +30,7 @@ const allowChanges = process.argv.includes('--allow-changes');
 const folders = process.argv.includes('--folders');
 const noXref = process.argv.includes('--no-xref');
 const desktop = process.argv.includes('--desktop');
+const viaSettings = process.argv.includes('--settings');
 const ChangeTools = ['xpp_create_object', 'xpp_update_object', 'xpp_delete_object', 'xpp_apply_form_pattern', 'xpp_create_label',
     'xpp_add_to_project', 'xpp_remove_from_project', 'xpp_build', 'xpp_package', 'xpp_set_report_design'];
 const ExpectedTools = allowChanges ? 47 : 47 - ChangeTools.length;
@@ -73,7 +76,14 @@ const calls = [
 const env = { ...process.env, XPP_PROJECT: project, CLAUDE_PROJECT_DIR: work };
 delete env.XPP_SERVER_EXE;
 delete env.XPP_CONFIG;
-for (const key of Object.keys(env).filter(k => k.startsWith('FNO_STUDIO_'))) delete env[key];
+for (const key of Object.keys(env).filter(k => k.startsWith('FNO_STUDIO_') || k.startsWith('CLAUDE_PLUGIN_'))) delete env[key];
+// Settings only from a scratch folder; the server cache stays where it is (no new download) unless --cache says otherwise.
+const home = path.join(work, 'home');
+fs.mkdirSync(home, { recursive: true });
+env.FNO_STUDIO_HOME = home;
+env.FNO_STUDIO_CACHE = path.join(process.env.LOCALAPPDATA || '', 'fno-studio');
+/** @type {Record<string, unknown>} */
+const settings = {};
 if (folders) {
     const json = JSON.parse(fs.readFileSync(config, 'utf8').replace(/^\uFEFF/, ''));
     env.FNO_STUDIO_PACKAGES = json.FrameworkDirectory;
@@ -82,19 +92,26 @@ if (folders) {
         env.FNO_STUDIO_XREF_SERVER = json.CrossReferencesDbServerName;
         env.FNO_STUDIO_XREF_DATABASE = json.CrossReferencesDatabaseName;
     }
+} else if (viaSettings) {
+    settings.config = config;
 } else {
     env.XPP_CONFIG = config;
 }
 if (serverExe) env.XPP_SERVER_EXE = path.resolve(serverExe);
-if (allowChanges) env.FNO_STUDIO_ALLOW_CHANGES = 'true';
+if (allowChanges && !viaSettings) env.FNO_STUDIO_ALLOW_CHANGES = 'true';
 if (desktop) {
     // As Claude Desktop starts it: no project folder, the project named in the options.
     env.FNO_STUDIO_HOST = 'claude-desktop';
-    env.FNO_STUDIO_PROJECT = project;
+    if (viaSettings) settings.project = project;
+    else env.FNO_STUDIO_PROJECT = project;
     delete env.CLAUDE_PROJECT_DIR;
     delete env.XPP_PROJECT;
 }
 if (cache) env.FNO_STUDIO_CACHE = path.resolve(cache);
+if (viaSettings) {
+    if (allowChanges) settings.allowChanges = true;
+    fs.writeFileSync(path.join(home, 'settings.json'), JSON.stringify(settings, null, 2));
+}
 // The environment fno-cloud made active comes before XPP_CONFIG: never let it replace the test configuration.
 const stateFile = path.join(env.FNO_STUDIO_CACHE ?? path.join(process.env.LOCALAPPDATA || '', 'fno-studio'), 'configs', 'environments.json');
 if (!env.FNO_STUDIO_PACKAGES && fs.existsSync(stateFile) && JSON.parse(fs.readFileSync(stateFile, 'utf8')).active) {

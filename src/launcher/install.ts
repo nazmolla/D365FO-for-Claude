@@ -44,9 +44,9 @@ export function checkManifest(json: any): ServerManifest {
     return { version: json.version, file: json.file, url: json.url, sha256: json.sha256.toLowerCase(), exe: json.exe };
 }
 
-/** %LOCALAPPDATA%\fno-studio (FNO_STUDIO_CACHE overrides it). */
+/** %LOCALAPPDATA%\fno-studio (FNO_STUDIO_CACHE, else FNO_STUDIO_HOME, overrides it). */
 export function cacheRoot(env: NodeJS.ProcessEnv): string {
-    const override = env.FNO_STUDIO_CACHE?.trim();
+    const override = env.FNO_STUDIO_CACHE?.trim() || env.FNO_STUDIO_HOME?.trim();
     if (override) {
         return path.resolve(override);
     }

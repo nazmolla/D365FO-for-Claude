@@ -11,6 +11,7 @@ export * from './folders';
 export * from './install';
 export * from './zip';
 export * from './status';
+export * from '../shared/options';
 export { LauncherError } from './log';
 export { isDesktopHost, isFoldersOnly } from '../shared/mode';
 

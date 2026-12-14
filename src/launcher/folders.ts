@@ -21,9 +21,9 @@ export interface FoldersInput {
 
 export const DefaultXrefServer = '(LocalDB)\\MSSQLLocalDB';
 /** An assembly every PackagesLocalDirectory\bin carries; the server loads the D365FO assemblies from there. */
-const MetadataAssembly = 'Microsoft.Dynamics.AX.Metadata.dll';
-const DatabaseName = /^[A-Za-z0-9_.\-]{1,128}$/;
-const ServerName = /^[A-Za-z0-9_.\-\\,:() ]{1,256}$/;
+export const MetadataAssembly = 'Microsoft.Dynamics.AX.Metadata.dll';
+export const DatabaseName = /^[A-Za-z0-9_.\-]{1,128}$/;
+export const ServerName = /^[A-Za-z0-9_.\-\\,:() ]{1,256}$/;
 
 const isDirectory = (dir: string) => {
     try {

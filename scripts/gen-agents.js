@@ -49,7 +49,7 @@ const BuiltInWriteTools = ['Write', 'Edit', 'NotebookEdit', 'Bash', 'PowerShell'
 const CloudTools = { xppDeploy: 'xpp_deploy', xppRunTests: 'xpp_run_tests', xppQueryData: 'xpp_query_data', xppReconcileData: 'xpp_reconcile_data' };
 // fno-cloud tools that change the environment or this machine's setup: read-only agents don't get them. Requesting
 // Reader database credentials stays allowed (read-only agents query data with them).
-const CloudWriteTools = ['xpp_deploy', 'xpp_run_tests', 'xpp_connect_environment', 'xpp_select_environment'];
+const CloudWriteTools = ['xpp_deploy', 'xpp_run_tests', 'xpp_connect_environment', 'xpp_select_environment', 'fno_configure'];
 const CloudReadTools = ['fno_status', 'xpp_environments', 'xpp_environment_status', 'fno_operation_status', 'xpp_request_database_credentials',
     'xpp_query_data', 'xpp_reconcile_data'];
 
@@ -170,7 +170,8 @@ function xppSkill(host) {
         : `The plugin's \`fno-studio\` MCP server (\`${mcpTool('xpp_*')}\`)`;
     const enable = desktop
         ? 'Claude Desktop: Settings > Extensions > F&O Studio > **Allow changes**'
-        : 'Claude Code: the plugin option `allowChanges` (`/config`, F&O Studio, or `/plugin` > F&O Studio > configure)';
+        : 'Claude Code: the plugin option `allowChanges` (`/config`, F&O Studio, or `/plugin` > F&O Studio > configure); the Claude Desktop app, '
+            + 'which has no plugin options dialog: `"allowChanges": true` in `%LOCALAPPDATA%\\fno-studio\\settings.json`, edited by the user, never by you';
     return `---
 name: xpp
 description: "Dynamics 365 Finance & Operations (D365FO, F&O, X++) with the F&O Studio tools: use for how a standard process, table, form, menu item or security role works, licenses, where data comes from, tests, and any D365FO metadata, X++ code, label, model, report, build or best-practice task."
@@ -209,6 +210,9 @@ ${desktop ? 'The F&O Studio Cloud extension (`fno-cloud`, installed next to F&O 
 \`xpp_environment_status\`, \`xpp_connect_environment\` (set this machine up for a unified developer environment),
 \`xpp_select_environment\`, \`xpp_deploy\`, \`xpp_run_tests\`, \`fno_operation_status\`, and the read-only data tools when the user
 turned them on (allowData). When the user gave only metadata folders, these tools answer NOT AVAILABLE: say so.
+- Settings: \`fno_configure\` saves the configuration, project, rules or metadata folders the user gives you (in \`%LOCALAPPDATA%\\fno-studio\\settings.json\`;
+  the Claude Desktop app has no plugin options dialog); the metadata server picks them up when Claude restarts. It never turns on
+  changes or business data (allowChanges, allowData): only the user does, by editing that file. \`fno_status\` shows where each value came from.
 - Sign-in is the user's own Azure CLI sign-in: on NOT SIGNED IN, ask the user to run \`az login\` in their own terminal (they sign in in the browser). Never run it yourself; never ask for a password, code or token in the chat.
 - Deploy, sync, tests, environment setup and database credentials only with the user's permission, never on production.
 ${desktop ? '' : `

@@ -34,7 +34,8 @@ Claude Code / Claude Desktop
 
 | Tool | What it does | Needs |
 |---|---|---|
-| `fno_status` | Health check: Azure CLI account and tenant (never a token), whether a token is available for the environment, business data on/off, and what the launcher resolves (plugin version, mode, configuration, project, rules, server, the metadata server's last start). Never signs in; NEXT `az login` when not signed in | — |
+| `fno_status` | Health check: Azure CLI account and tenant (never a token), whether a token is available for the environment, business data on/off, and what the launcher resolves (plugin version, mode, configuration, project, rules, server, the metadata server's last start, each option's value and origin). Never signs in; NEXT `az login` when not signed in | — |
+| `fno_configure` | Saves the path settings (`config`, `project`, `rules`, `packagesFolder`, `customFolder`, `xrefServer`, `xrefDatabase`) in `%LOCALAPPDATA%\fno-studio\settings.json` after checking them (absolute paths of existing files and folders, known configuration names, SQL names); an empty value clears one. REFUSED for `allowChanges` and `allowData` (the user edits the file). The metadata server reads the file when it starts; see [08](08-claude-desktop.md#settings-without-user_config) | — |
 | `xpp_environments` | Active environment and why; environments the plugin connected; XPPConfig configurations (Visual Studio's active one marked); `online=true` lists the user's Dataverse environments (global discovery) | sign-in for `online` |
 | `xpp_select_environment` | Makes an existing configuration the active one (plugin state, not the registry) | — |
 | `xpp_environment_status` | READY/BUSY, state, type, versions, running and recent deploy/sync operations (text of core's `formatEnvironmentStatus`, as xpp-vscode's tool), fno-cloud's running operations, packages built after their last deploy | environment, sign-in |
@@ -161,7 +162,7 @@ Run with the user present (the sign-in is theirs: `az login` in their terminal).
 (copilot-instructions "Test environment"): never `org2f1d2adc` or a configuration whose custom folder is a real project.
 
 1. **Prepare**: the user ran `az login` (tenant of the test UDE); `claude --plugin-dir ./plugins/fno-studio`; leave
-   `allowData` off. `/mcp` shows `fno-cloud` with 8 tools.
+   `allowData` off. `/mcp` shows `fno-cloud` with 9 tools.
 2. **Status**: ask "F&O Studio status". Expect `fno_status` with the az account and "token available" for the test UDE.
    With az signed out (the user runs `az logout` themselves): `NOT SIGNED IN` with NEXT `az login`, and no browser opens.
 3. **Connect (check)**: `xpp_environments online=true`, then `xpp_connect_environment` with the test UDE's URL and

@@ -25,7 +25,7 @@ export class CloudError extends Error {
 }
 
 export const Next = {
-    connect: 'Call xpp_environments to see the environments on this machine, then xpp_select_environment or xpp_connect_environment (or set the plugin option "config").',
+    connect: 'Call xpp_environments to see the environments on this machine, then xpp_select_environment or xpp_connect_environment (or save a configuration with fno_configure, setting "config").',
     credentials: 'Call xpp_request_database_credentials (reason, role Reader), then run this again.',
     status: 'Call xpp_environment_status; wait until it answers READY, never start another deploy or sync meanwhile.',
 };
@@ -34,7 +34,7 @@ export const noEnvironment = (detail = 'No D365FO environment is connected for F
 export const notAvailable = (what: string) => new CloudError('NOT AVAILABLE',
     `${what} needs a connected environment; this session runs in folders-only mode (metadata folders, no environment).`,
     'Tell the user. The metadata tools (fno-studio) work from the folders. To work against an environment, the user clears the '
-    + 'PackagesLocalDirectory option or sets the option "config", then restarts the plugin\'s MCP servers (/mcp).');
+    + 'PackagesLocalDirectory (fno_configure with packagesFolder "") or sets "config" (fno_configure), then restarts Claude Desktop or the plugin\'s MCP servers (/mcp).');
 export const invalid = (message: string) => new CloudError('INVALID INPUT', message);
 
 /** The text of any error: a CloudError's own form, anything else as FAILED. Never includes a stack trace. */

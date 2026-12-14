@@ -114,7 +114,88 @@ after(() => {
 test('plugin options: an unsubstituted ${user_config.x} or blank value counts as empty', () => {
     assert.deepEqual(launcher.pluginOptions({ FNO_STUDIO_CONFIG: '${user_config.config}', FNO_STUDIO_PROJECT: '  ', FNO_STUDIO_RULES: '"r.md"' }),
         { config: undefined, project: undefined, rules: 'r.md', packages: undefined, customFolder: undefined, xrefServer: undefined,
-            xrefDatabase: undefined, allowChanges: false });
+            xrefDatabase: undefined, allowChanges: false, sources: { rules: 'plugin option "rules"' } });
+});
+
+test('.mcp.json passes no ${user_config.*} (Claude Desktop drops such servers)', () => {
+    const text = fs.readFileSync(path.join(__dirname, '..', 'plugins', 'fno-studio', '.mcp.json'), 'utf8');
+    assert.ok(!text.includes('user_config'), '.mcp.json must not reference user_config');
+    const servers = JSON.parse(text).mcpServers;
+    assert.deepEqual(Object.keys(servers).sort(), ['fno-cloud', 'fno-studio']);
+});
+
+test('option precedence: CLAUDE_PLUGIN_OPTION_* > FNO_STUDIO_* > Claude Code plugin settings > settings file > default', () => {
+    const home = path.join(tmp, 'home-precedence');
+    write(path.join(home, 'settings.json'), JSON.stringify({ config: 'FromFile', project: 'C:\\p\\file.rnrproj', rules: 'C:\\r.md', allowChanges: true, allowData: 'true' }));
+    const claudeDir = path.join(tmp, 'claude-config');
+    write(path.join(claudeDir, 'settings.json'), JSON.stringify({ pluginConfigs: { 'fno-studio@fno-studio': { options: { rules: 'C:\\claude-rules.md', xrefDatabase: 'XRef_C' } } } }));
+    const base = { FNO_STUDIO_HOME: home, CLAUDE_CONFIG_DIR: claudeDir };
+
+    // Settings file only (no plugin root: Claude Code's saved options are not read).
+    let o = launcher.resolveOptions(base);
+    assert.equal(o.config.value, 'FromFile');
+    assert.equal(o.config.origin, 'settings file');
+    assert.equal(o.config.from, path.join(home, 'settings.json'));
+    assert.equal(o.rules.value, 'C:\\r.md');
+    assert.equal(o.xrefDatabase.origin, 'default');
+    assert.equal(o.allowChanges.value, 'true');
+    assert.equal(o.allowData.value, 'true');
+    assert.equal(launcher.pluginOptions(base).allowChanges, true);
+    assert.equal(launcher.pluginOptions(base).sources.config, 'settings file "config"');
+
+    // Claude Code's saved options beat the file when Claude Code runs the plugin.
+    o = launcher.resolveOptions({ ...base, CLAUDE_PLUGIN_ROOT: 'C:\\plugin' });
+    assert.equal(o.rules.value, 'C:\\claude-rules.md');
+    assert.equal(o.rules.origin, 'Claude Code plugin settings');
+    assert.equal(o.xrefDatabase.value, 'XRef_C');
+    assert.equal(o.config.origin, 'settings file');
+
+    // FNO_STUDIO_* (the Desktop bundles) beat both; empty and unsubstituted values fall through.
+    o = launcher.resolveOptions({ ...base, CLAUDE_PLUGIN_ROOT: 'C:\\plugin', FNO_STUDIO_RULES: 'C:\\env.md', FNO_STUDIO_CONFIG: '', FNO_STUDIO_PROJECT: '${user_config.project}', FNO_STUDIO_HOST: 'claude-desktop' });
+    assert.equal(o.rules.value, 'C:\\env.md');
+    assert.equal(o.rules.origin, 'Claude Desktop extension');
+    assert.equal(o.config.value, 'FromFile');
+    assert.equal(o.project.origin, 'settings file');
+
+    // CLAUDE_PLUGIN_OPTION_<KEY> (uppercased key, or with underscores) beats everything; false is a value too.
+    o = launcher.resolveOptions({ ...base, FNO_STUDIO_RULES: 'C:\\env.md', CLAUDE_PLUGIN_OPTION_RULES: 'C:\\opt.md', CLAUDE_PLUGIN_OPTION_ALLOWCHANGES: 'false', CLAUDE_PLUGIN_OPTION_ALLOW_DATA: 'false' });
+    assert.equal(o.rules.value, 'C:\\opt.md');
+    assert.equal(o.rules.from, 'CLAUDE_PLUGIN_OPTION_RULES');
+    assert.equal(o.allowChanges.value, 'false');
+    assert.equal(o.allowChanges.from, 'CLAUDE_PLUGIN_OPTION_ALLOWCHANGES');
+    assert.equal(o.allowData.from, 'CLAUDE_PLUGIN_OPTION_ALLOW_DATA');
+    assert.equal(launcher.pluginOptions({ ...base, CLAUDE_PLUGIN_OPTION_ALLOWCHANGES: 'false' }).allowChanges, false);
+    assert.equal(launcher.pluginOptions({ ...base, CLAUDE_PLUGIN_OPTION_ALLOWCHANGES: '' }).allowChanges, true, 'empty option: the file decides');
+
+    // No settings file, no options: defaults (read-only, no data).
+    o = launcher.resolveOptions({ FNO_STUDIO_HOME: path.join(tmp, 'nowhere') });
+    assert.ok(launcher.OptionKeys.every((/** @type {string} */ k) => o[k].origin === 'default' && o[k].value === undefined));
+    assert.equal(launcher.pluginOptions({ FNO_STUDIO_HOME: path.join(tmp, 'nowhere') }).allowChanges, false);
+    assert.deepEqual(launcher.pluginOptionEnvNames('allowChanges'), ['CLAUDE_PLUGIN_OPTION_ALLOWCHANGES', 'CLAUDE_PLUGIN_OPTION_ALLOW_CHANGES']);
+    assert.deepEqual(launcher.pluginOptionEnvNames('config'), ['CLAUDE_PLUGIN_OPTION_CONFIG']);
+});
+
+test('settings file: FNO_STUDIO_HOME, else FNO_STUDIO_CACHE, else %LOCALAPPDATA%\\fno-studio; a broken file counts as empty', () => {
+    assert.equal(launcher.settingsFile({ FNO_STUDIO_HOME: 'C:\\H', FNO_STUDIO_CACHE: 'C:\\C', LOCALAPPDATA: 'C:\\L' }), path.join('C:\\H', 'settings.json'));
+    assert.equal(launcher.settingsFile({ FNO_STUDIO_CACHE: 'C:\\C', LOCALAPPDATA: 'C:\\L' }), path.join('C:\\C', 'settings.json'));
+    assert.equal(launcher.settingsFile({ LOCALAPPDATA: 'C:\\L' }), path.join('C:\\L', 'fno-studio', 'settings.json'));
+    assert.equal(launcher.settingsFile({}), undefined);
+    const home = path.join(tmp, 'home-broken');
+    write(path.join(home, 'settings.json'), '{ not json');
+    assert.equal(launcher.resolveOptions({ FNO_STUDIO_HOME: home }).config.origin, 'default');
+    assert.throws(() => launcher.writeSettings({ FNO_STUDIO_HOME: home }, { config: 'x' }), /not a JSON object/);
+    assert.throws(() => launcher.writeSettings({ FNO_STUDIO_HOME: path.join(tmp, 'home-w') }, { allowChanges: 'true' }), /can't be set here/);
+});
+
+test('status: shows each option with its origin and the settings file', async () => {
+    const home = path.join(tmp, 'home-status');
+    write(path.join(home, 'settings.json'), JSON.stringify({ project: 'C:\\nope\\x.rnrproj' }));
+    const { result } = await launcher.statusReport({ FNO_STUDIO_HOME: home, CLAUDE_PLUGIN_OPTION_RULES: 'C:\\opt.md' }, path.join(tmp, 'work'));
+    assert.equal(result.settings, path.join(home, 'settings.json'));
+    assert.equal(result.options.project, 'C:\\nope\\x.rnrproj (settings file)');
+    assert.equal(result.options.rules, 'C:\\opt.md (plugin option CLAUDE_PLUGIN_OPTION_RULES)');
+    assert.equal(result.options.allowChanges, 'false (default)');
+    assert.match(result.project.error, /settings file "project" is not an existing \.rnrproj/);
 });
 
 test('allowChanges: off unless set to true; read-only adds --read-only to the server arguments', async () => {

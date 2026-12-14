@@ -43,4 +43,4 @@ Total: about 6–8 weeks. Phases 1 and 2 can run in parallel; 4 depends on 0, 2 
 - UI features (designers, previews, explorers, Test Explorer, data/trace panels).
 - Local AOS debugging without VS Code (no licence-clean .NET Framework engine).
 - Non-Windows hosts.
-- Claude.ai / Cowork (a different component set; local exe servers don't apply).
+- Claude.ai on the web (a different component set; local servers don't run there). Claude Desktop (the unified experience) runs them.

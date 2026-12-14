@@ -4,6 +4,7 @@ import {
     compareVersions, dynamics365Folder, listConfigurations, loadEnvironment, readConfig, readRegistryValue,
 } from '../../upstream/xpp-vscode/core/src/environment/discovery';
 import { clean, isFoldersOnly } from '../shared/mode';
+import { describeOrigin, isTrue, OptionKey, OptionKeys, resolveOptions } from '../shared/options';
 import { writeFoldersConfig } from './folders';
 import { LauncherError } from './log';
 
@@ -19,6 +20,8 @@ export interface PluginOptions {
     xrefDatabase?: string;
     /** Off (the default): the server runs read-only. */
     allowChanges?: boolean;
+    /** Where each value came from (status lines and error messages); unset = "plugin option". */
+    sources?: Partial<Record<OptionKey, string>>;
 }
 
 export interface DiscoveryOptions {
@@ -57,15 +60,26 @@ export interface Resolved {
 export const RulesFile = path.join('.xpp', 'agent-rules.md');
 const SkippedFolders = new Set(['node_modules', 'bin', 'obj', 'packages', 'upstream']);
 
-/** The plugin options from the launcher's environment; an unsubstituted ${user_config.x} counts as empty. */
+/**
+ * The plugin options: CLAUDE_PLUGIN_OPTION_*, else the FNO_STUDIO_* variables (Claude Desktop bundles), else Claude Code's
+ * saved plugin options, else the settings file (src/shared/options.ts); an unsubstituted ${user_config.x} counts as empty.
+ */
 export function pluginOptions(env: NodeJS.ProcessEnv): PluginOptions {
+    const o = resolveOptions(env);
+    const sources: Partial<Record<OptionKey, string>> = {};
+    for (const key of OptionKeys) {
+        if (o[key].origin !== 'default') sources[key] = describeOrigin(key, o[key]);
+    }
     return {
-        config: clean(env.FNO_STUDIO_CONFIG), project: clean(env.FNO_STUDIO_PROJECT), rules: clean(env.FNO_STUDIO_RULES),
-        packages: clean(env.FNO_STUDIO_PACKAGES), customFolder: clean(env.FNO_STUDIO_CUSTOM_FOLDER),
-        xrefServer: clean(env.FNO_STUDIO_XREF_SERVER), xrefDatabase: clean(env.FNO_STUDIO_XREF_DATABASE),
-        allowChanges: /^(true|1|yes|on)$/i.test(clean(env.FNO_STUDIO_ALLOW_CHANGES) ?? ''),
+        config: o.config.value, project: o.project.value, rules: o.rules.value,
+        packages: o.packagesFolder.value, customFolder: o.customFolder.value,
+        xrefServer: o.xrefServer.value, xrefDatabase: o.xrefDatabase.value,
+        allowChanges: isTrue(o.allowChanges.value),
+        sources,
     };
 }
+
+const sourceOf = (plugin: PluginOptions, key: OptionKey) => plugin.sources?.[key] ?? `plugin option "${key}"`;
 
 export { clean };
 
@@ -85,7 +99,7 @@ export const xppConfigFolder = () => path.join(dynamics365Folder(), 'XPPConfig')
  */
 export async function resolveConfig(plugin: PluginOptions, options: DiscoveryOptions): Promise<ResolvedConfig> {
     if (plugin.config) {
-        return checkConfig(await configFromValue(plugin.config, 'plugin option "config"', options), 'plugin option "config"');
+        return checkConfig(await configFromValue(plugin.config, sourceOf(plugin, 'config'), options), sourceOf(plugin, 'config'));
     }
     if (isFoldersOnly(plugin) && plugin.packages) {
         if (!options.configsFolder) {
@@ -94,7 +108,7 @@ export async function resolveConfig(plugin: PluginOptions, options: DiscoveryOpt
         const { file } = await writeFoldersConfig({
             packages: plugin.packages, customFolder: plugin.customFolder, xrefServer: plugin.xrefServer, xrefDatabase: plugin.xrefDatabase,
         }, options.configsFolder, projectDirectory(options));
-        return checkConfig(file, 'folders (plugin options)');
+        return checkConfig(file, plugin.sources?.packagesFolder?.startsWith('settings file') ? 'folders (settings file)' : 'folders (plugin options)');
     }
     if (plugin.customFolder || plugin.xrefServer || plugin.xrefDatabase) {
         throw new LauncherError('The custom metadata folder and cross-reference database options need the PackagesLocalDirectory option too.', await configHint());
@@ -178,14 +192,15 @@ async function configHint(): Promise<string> {
         + 'xpp_connect_environment (or xpp_select_environment for one already on this machine), F&O Studio for VS Code or Visual '
         + 'Studio download the metadata and register it (registry value CurrentMetadataConfig); (2) give the folders: the option '
         + '"PackagesLocalDirectory" (required), optionally the custom metadata folder and the cross-reference database. An XPPConfig '
-        + 'file or configuration name also works (option "config" or XPP_CONFIG).' + known;
+        + 'file or configuration name also works (option "config" or XPP_CONFIG). Without a plugin options dialog (Claude Desktop), the '
+        + 'fno-cloud tool fno_configure saves these in %LOCALAPPDATA%\\fno-studio\\settings.json.' + known;
 }
 
 /** The X++ project: the plugin option, else XPP_PROJECT, else the first *.rnrproj under the project folder. */
 export function resolveProject(plugin: PluginOptions, options: DiscoveryOptions): { file: string; source: string } | undefined {
     const dir = projectDirectory(options);
     const search = !options.desktop || !!clean(options.env.CLAUDE_PROJECT_DIR);
-    for (const [value, source] of [[plugin.project, 'plugin option "project"'], [clean(options.env.XPP_PROJECT), 'XPP_PROJECT']] as const) {
+    for (const [value, source] of [[plugin.project, sourceOf(plugin, 'project')], [clean(options.env.XPP_PROJECT), 'XPP_PROJECT']] as const) {
         if (!value) {
             continue;
         }
@@ -239,9 +254,9 @@ export function resolveRules(plugin: PluginOptions, options: DiscoveryOptions): 
     if (plugin.rules) {
         const file = path.resolve(dir, plugin.rules);
         if (!isFile(file)) {
-            throw new LauncherError(`The rules file in plugin option "rules" does not exist: ${file}`);
+            throw new LauncherError(`The rules file in ${sourceOf(plugin, 'rules')} does not exist: ${file}`);
         }
-        return { file, source: 'plugin option "rules"' };
+        return { file, source: sourceOf(plugin, 'rules') };
     }
     if (options.desktop && !clean(options.env.CLAUDE_PROJECT_DIR)) {
         return undefined;
