@@ -93,13 +93,7 @@ export function installServer(zip: Buffer, manifest: ServerManifest, root: strin
         if (existsSync(dir) && !cachedServer(root, manifest)) {
             rmSync(dir, { recursive: true, force: true });
         }
-        try {
-            renameSync(staging, dir);
-        } catch (err) {
-            if (!cachedServer(root, manifest)) {
-                throw err;
-            }
-        }
+        renameWithRetry(staging, dir, () => !!cachedServer(root, manifest));
     } finally {
         rmSync(staging, { recursive: true, force: true });
     }
@@ -108,6 +102,29 @@ export function installServer(zip: Buffer, manifest: ServerManifest, root: strin
         throw new LauncherError(`The server could not be installed into ${dir}.`);
     }
     return exe;
+}
+
+/**
+ * Moves the staged install into place. Windows can refuse the rename for a moment right after the files were written
+ * (an antivirus or indexer still holds one: EPERM/EACCES/EBUSY), so it retries for up to 3 s. Another launcher that
+ * installed the same version meanwhile counts as success.
+ */
+function renameWithRetry(from: string, to: string, installedByOther: () => boolean): void {
+    for (let attempt = 0; ; attempt++) {
+        try {
+            renameSync(from, to);
+            return;
+        } catch (err) {
+            if (installedByOther()) {
+                return;
+            }
+            const code = (err as NodeJS.ErrnoException).code;
+            if (attempt >= 30 || !(code === 'EPERM' || code === 'EACCES' || code === 'EBUSY')) {
+                throw err;
+            }
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+        }
+    }
 }
 
 export type Fetch = (url: string, init: { signal: AbortSignal; redirect: 'follow' }) => Promise<{

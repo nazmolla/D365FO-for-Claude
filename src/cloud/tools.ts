@@ -1,4 +1,3 @@
-import { execFile } from 'child_process';
 import { existsSync, promises as fs } from 'fs';
 import * as path from 'path';
 import { Dataverse, resolveDataverseUrl, validateDataverseUrl } from '../../upstream/xpp-vscode/core/src/dataverse';
@@ -6,7 +5,7 @@ import { DbSync, deployPackages, syncDatabase } from '../../upstream/xpp-vscode/
 import { DataClient, DatabaseTarget, readOnlyQuery } from '../../upstream/xpp-vscode/core/src/data/client';
 import { DatabaseCredentials, publicAddress, requestSqlCredentials, SqlRole } from '../../upstream/xpp-vscode/core/src/data/credentials';
 import { MaxReconcileChecks, reconcileMeasures, ReconcileCheck } from '../../upstream/xpp-vscode/core/src/analytics/reconcile';
-import { listConfigurations, readRegistryValue, ConfigurationsKey, XppEnvironment } from '../../upstream/xpp-vscode/core/src/environment/discovery';
+import { listConfigurations, XppEnvironment } from '../../upstream/xpp-vscode/core/src/environment/discovery';
 import { checkPrerequisites, PrerequisiteStatus, SetupFreeBytes } from '../../upstream/xpp-vscode/core/src/environment/prerequisites';
 import { runUdeSetup, UdeSetupOptions } from '../../upstream/xpp-vscode/core/src/environment/setup';
 import { EnvironmentStatus, formatEnvironmentStatus, readEnvironmentStatus } from '../../upstream/xpp-vscode/core/src/environment/status';
@@ -40,30 +39,12 @@ export interface CloudServices {
     publicAddress?: () => Promise<string | undefined>;
     setup?: (dataverseUrl: string, options: UdeSetupOptions) => Promise<string>;
     prerequisites?: (serverExe: string, requiredFreeBytes: number) => Promise<PrerequisiteStatus[]>;
-    registry?: Registry;
     /** How long a starting tool waits for its operation before returning the operation id (ms); 5 s by default. */
     startWaitMs?: number;
     /** How long xpp_sign_in waits for the browser sign-in before returning the operation id (s); 50 by default. */
     signInWaitSeconds?: number;
     /** Poll interval of deploy/sync/test jobs (tests use a short one). */
     pollIntervalMs?: number;
-}
-
-/** Visual Studio's active configuration (HKCU …\Development\Configurations). */
-export interface Registry {
-    read(name: string): Promise<string | undefined>;
-    write(name: string, value: string): Promise<void>;
-    remove(name: string): Promise<void>;
-}
-
-export const systemRegistry: Registry = {
-    read: readRegistryValue,
-    write: (name, value) => reg(['add', ConfigurationsKey, '/v', name, '/t', 'REG_SZ', '/d', value, '/f']),
-    remove: name => reg(['delete', ConfigurationsKey, '/v', name, '/f']),
-};
-
-function reg(args: string[]): Promise<void> {
-    return new Promise((resolve, reject) => execFile('reg', args, { windowsHide: true }, err => err ? reject(err) : resolve()));
 }
 
 const DataTools = new Set(['xpp_request_database_credentials', 'xpp_query_data', 'xpp_reconcile_data']);
@@ -683,30 +664,18 @@ async function connectEnvironment(s: CloudServices, input: string, checkOnly: bo
         throw new CloudError('PREREQUISITES MISSING', `This machine is not ready for the environment setup:\n${lines.join('\n')}`,
             'Tell the user what to install or free; F&O Studio does not run installers or anything that needs administrator rights. Then call xpp_connect_environment again.');
     }
-    const registry = s.registry ?? systemRegistry;
     const setup = s.setup ?? runUdeSetup;
     return start('connect', `Environment setup of ${org} (application ${environment.applicationVersion})`, org, async ({ progress, signal }) => {
-        const before = { config: await registry.read('CurrentMetadataConfig'), framework: await registry.read('FrameworkDirectory') };
         const activeEnv = await s.environments.active('Environment setup').then(a => a.env as XppEnvironment).catch(() => undefined);
-        let xppConfig: string;
-        try {
-            xppConfig = await setup(url, {
-                tokens: s.signIn,
-                serverExe,
-                progress: { report: message => progress.report(message) },
-                signal,
-                activeEnvironment: async () => activeEnv,
-            });
-        } finally {
-            if (!makeVisualStudioActive) {
-                await restoreRegistry(registry, before);
-            }
-        }
+        const xppConfig = await setup(url, {
+            tokens: s.signIn,
+            serverExe,
+            progress: { report: message => progress.report(message) },
+            signal,
+            activeEnvironment: async () => activeEnv,
+            activateInVisualStudio: makeVisualStudioActive,
+        });
         const json = JSON.parse((await fs.readFile(xppConfig, 'utf8')).replace(/^\uFEFF/, ''));
-        if (makeVisualStudioActive) {
-            await registry.write('CurrentMetadataConfig', xppConfig);
-            await registry.write('FrameworkDirectory', json.FrameworkDirectory);
-        }
         const configFile = path.join(s.environments.configsFolder, path.basename(xppConfig));
         await fs.mkdir(s.environments.configsFolder, { recursive: true });
         await fs.copyFile(xppConfig, configFile);
@@ -715,18 +684,8 @@ async function connectEnvironment(s: CloudServices, input: string, checkOnly: bo
         });
         return `CONNECTED: ${org} (application ${environment.applicationVersion}) is the active environment for F&O Studio in Claude.\n`
             + `Configuration: ${configFile} (copy of ${xppConfig}). Metadata: ${json.FrameworkDirectory}. Custom models: ${json.ModelStoreFolder}.\n`
-            + (makeVisualStudioActive ? 'Visual Studio\'s active configuration is now this one too.\n' : 'Visual Studio\'s active configuration was not changed.\n')
+            + (makeVisualStudioActive ? 'Visual Studio\'s active configuration is this environment\'s too (it keeps its own if it already had one of this environment).\n' : 'Visual Studio\'s active configuration was not changed.\n')
             + 'NEXT: restart the plugin\'s MCP servers (/mcp) so the fno-studio metadata server uses it.';
     });
 }
 
-/** Puts Visual Studio's active configuration back as it was before the setup (the setup may set it). */
-async function restoreRegistry(registry: Registry, before: { config?: string; framework?: string }): Promise<void> {
-    for (const [name, value] of [['CurrentMetadataConfig', before.config], ['FrameworkDirectory', before.framework]] as const) {
-        const now = await registry.read(name).catch(() => undefined);
-        if (now === value) {
-            continue;
-        }
-        await (value === undefined ? registry.remove(name) : registry.write(name, value)).catch(() => undefined);
-    }
-}

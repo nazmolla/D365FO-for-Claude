@@ -1,0 +1,135 @@
+{
+  "manifest_version": "0.3",
+  "name": "fno-cloud",
+  "display_name": "F&O Studio Cloud",
+  "version": "0.1.0",
+  "description": "Dynamics 365 Finance & Operations environment tools for F&O Studio: browser sign-in, connect a unified developer environment, deploy, tests and, when you turn it on, read-only business data.",
+  "long_description": "The environment half of F&O Studio for Claude Desktop, installed next to the **F&O Studio** extension (an extension holds one MCP server, so the cloud tools are a second one). It signs you in **only in the browser**, sets this machine up for a unified developer environment (metadata download, cross-reference database, configuration) and makes it the active environment for F&O Studio, deploys built packages with a database sync, runs SysTest classes and polls long operations. With **Allow business data** on it also lists read-only SQL tools (just-in-time Reader credentials, SELECT-only queries, BI reconciliation).\n\nDeploy, sync, tests and database credentials run only on unified developer environments, never production, and only with your permission. Visual Studio's active configuration is left alone unless you ask. Not needed when you start F&O Studio from metadata folders only: then these tools answer NOT AVAILABLE.\n\nThe F&O Studio server it uses for data queries is downloaded from the F&O Studio GitHub release on first use and checked against its SHA-256.",
+  "author": {
+    "name": "Mohamed Nazmi",
+    "url": "https://github.com/nazmolla"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nazmolla/D365FO-for-Claude.git"
+  },
+  "homepage": "https://github.com/nazmolla/D365FO-for-Claude",
+  "documentation": "https://github.com/nazmolla/D365FO-for-Claude#readme",
+  "support": "https://github.com/nazmolla/D365FO-for-Claude/issues",
+  "license": "Apache-2.0",
+  "keywords": [
+    "dynamics365",
+    "finance-operations",
+    "d365fo",
+    "x++",
+    "erp",
+    "deploy"
+  ],
+  "server": {
+    "type": "node",
+    "entry_point": "cloud/cloud.js",
+    "mcp_config": {
+      "command": "node",
+      "args": [
+        "${__dirname}/cloud/cloud.js"
+      ],
+      "env": {
+        "FNO_STUDIO_HOST": "claude-desktop",
+        "FNO_STUDIO_PACKAGES": "${user_config.packagesFolder}",
+        "FNO_STUDIO_CONFIG": "${user_config.config}",
+        "FNO_STUDIO_PROJECT": "${user_config.project}",
+        "FNO_STUDIO_CLIENT_ID": "${user_config.clientId}",
+        "FNO_STUDIO_TENANT": "${user_config.tenant}",
+        "FNO_STUDIO_ALLOW_DATA": "${user_config.allowData}"
+      }
+    }
+  },
+  "compatibility": {
+    "platforms": [
+      "win32"
+    ],
+    "runtimes": {
+      "node": ">=20.0.0"
+    }
+  },
+  "user_config": {
+    "clientId": {
+      "type": "string",
+      "title": "Sign-in app (client) ID",
+      "description": "Microsoft Entra application (client) ID of a public client app registration (redirect URI http://localhost, delegated permission Dynamics CRM user_impersonation) for the browser sign-in. Empty: only an Azure CLI sign-in you made yourself is used.",
+      "required": false,
+      "default": ""
+    },
+    "tenant": {
+      "type": "string",
+      "title": "Tenant",
+      "description": "Microsoft Entra tenant ID or domain (contoso.onmicrosoft.com). Empty: any work or school account.",
+      "required": false,
+      "default": ""
+    },
+    "allowData": {
+      "type": "boolean",
+      "title": "Allow business data (read-only SQL)",
+      "description": "Lists the data tools: just-in-time database credentials (Reader), read-only SELECT queries and BI reconciliation. Off by default. Unified developer environments only, never production.",
+      "required": false,
+      "default": false
+    },
+    "config": {
+      "type": "file",
+      "title": "Configuration file",
+      "description": "Optional, the same as in F&O Studio: an XPPConfig .json file. Empty: the environment you connected or selected with these tools, else Visual Studio's active configuration.",
+      "required": false
+    },
+    "packagesFolder": {
+      "type": "directory",
+      "title": "PackagesLocalDirectory (folders mode)",
+      "description": "Only if you set it in F&O Studio too: with folders and no configuration file there is no environment, and these tools answer NOT AVAILABLE.",
+      "required": false
+    },
+    "project": {
+      "type": "file",
+      "title": "X++ project (.rnrproj)",
+      "description": "Optional, the same as in F&O Studio: the project whose model deploy and tests use by default.",
+      "required": false
+    }
+  },
+  "tools": [
+    {
+      "name": "xpp_sign_in",
+      "description": "Signs the user in to Microsoft Entra ID for the D365FO environment (Dataverse) in the system BROWSER: opens a sign-in window that the user completes there."
+    },
+    {
+      "name": "xpp_sign_out",
+      "description": "Signs out of F&O Studio for Claude: removes the plugin's cached sign-in (tokens)."
+    },
+    {
+      "name": "xpp_environments",
+      "description": "Lists the D365FO environments F&O Studio can work with on this machine: the active one (and why), the environments connected by the plugin, the metadata configurations in XPPConfig (shared with Vis..."
+    },
+    {
+      "name": "xpp_select_environment",
+      "description": "Makes an environment that is already set up on this machine the active one for the fno-cloud tools (by org name, configuration name or configuration file from xpp_environments)."
+    },
+    {
+      "name": "xpp_environment_status",
+      "description": "Read-only status of the active unified developer environment: READY or BUSY, its state (ExternalOrchestration while a deploy or sync holds it), type and versions, the deploy/sync operations running..."
+    },
+    {
+      "name": "xpp_connect_environment",
+      "description": "Sets this machine up for a unified developer environment (UDE), as Visual Studio's \"Connect to Dataverse\" does: checks the prerequisites (64-bit Windows, .NET Framework 4.8, SQL Server LocalDB, 16..."
+    },
+    {
+      "name": "xpp_deploy",
+      "description": "Deploys locally built custom D365FO package(s) and/or synchronizes the database on the active unified developer environment (UDE) through Dataverse, the way Visual Studio deploys (uploads the built..."
+    },
+    {
+      "name": "xpp_run_tests",
+      "description": "Runs X++ unit tests (SysTestCase classes) on the active unified developer environment's cloud runtime, as Visual Studio's Test Explorer does, and returns pass/fail per test with assertion messages..."
+    },
+    {
+      "name": "fno_operation_status",
+      "description": "Status of a long fno-cloud operation (deploy, database sync, test run, environment setup, browser sign-in) by the operationId another tool returned: waits until it ends or waitSeconds pass (at most..."
+    }
+  ],
+  "tools_generated": true
+}

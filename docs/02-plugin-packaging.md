@@ -81,10 +81,13 @@ Options go through `env`, not `args`: an empty option would otherwise become an 
 Reproduces what [mcpProvider.ts](../upstream/xpp-vscode/src/mcpProvider.ts) does, without `vscode` and without VS Code's
 private state (the stopgap `scripts/claude-code-mcp.js` in xpp-vscode reads `state.vscdb`; the plugin doesn't):
 
-1. **Configuration**: plugin option `config` → **folders mode** (option `packagesFolder`, see below) → env `XPP_CONFIG` → registry
+1. **Configuration**: plugin option `config` → **folders mode** (option `packagesFolder`, see below) → **the plugin's
+   active environment** (`configs\environments.json`, set by fno-cloud's `xpp_connect_environment` /
+   `xpp_select_environment`; skipped when its file is gone) → env `XPP_CONFIG` → registry
    `HKCU\Software\Microsoft\Dynamics\AX7\Development\Configurations` `CurrentMetadataConfig` → local AOS (cloud-hosted
-   or VHD, configuration written to `%LOCALAPPDATA%\fno-studio\config`) → error with a hint that lists the
-   configurations on the machine. A value is a path, an XPPConfig file name, or a configuration name (newest
+   or VHD, configuration written to `%LOCALAPPDATA%\fno-studio\config`) → error with a hint that names both ways to start
+   and lists the configurations on the machine. Folders-only (folders, no `config`) is one rule shared with fno-cloud:
+   [src/shared/mode.ts](../src/shared/mode.ts). A value is a path, an XPPConfig file name, or a configuration name (newest
    application version). The configuration's `FrameworkDirectory\bin` must exist. The registry/XPPConfig reading is
    [core/src/environment/discovery.ts](../upstream/xpp-vscode/core/src/environment/discovery.ts), bundled from the submodule.
    **Folders mode** ([src/launcher/folders.ts](../src/launcher/folders.ts)): PackagesLocalDirectory (must hold
@@ -108,8 +111,9 @@ private state (the stopgap `scripts/claude-code-mcp.js` in xpp-vscode reads `sta
    symlinks, encryption and zip64 refused; CRC checked) into a staging folder, rename into place. The current and one
    previous version are kept. `FNO_STUDIO_CACHE` moves the cache (tests).
 5. Spawn with `--config <json> [--project <rnrproj>] [--rules <file>] [--workspace <project folder>] --activity-log
-   --tool-list full [--read-only]`: `--read-only` unless the option `allowChanges` is true. A pinned server of version
-   0.23.1 or older ignores `--read-only`, so the launcher refuses to start it read-only (`XPP_SERVER_EXE`: a warning).
+   --tool-list full [--read-only]`: `--read-only` unless the option `allowChanges` is true. The plugin pins 0.23.2, the
+   first server with `--read-only`; a server of version 0.23.1 or older ignores the flag, so the launcher refuses to start
+   it read-only (`XPP_SERVER_EXE`: a warning).
    Claude Desktop (`FNO_STUDIO_HOST=claude-desktop`) has no project folder: no `*.rnrproj` search, and `--workspace`
    only with a project option (its folder). stdio inherited (stdout is protocol only; launcher and server logs go to stderr), exit code
    forwarded, child killed when the launcher is stopped. Never `--allow-data` (see 03).
@@ -118,8 +122,8 @@ private state (the stopgap `scripts/claude-code-mcp.js` in xpp-vscode reads `sta
 7. `%LOCALAPPDATA%\fno-studio\last-start.json` records what the server last started with; `fno-studio status` shows
    it, because Claude's shell doesn't receive the plugin options.
 
-Claude Desktop: the same launcher bundle in an `.mcpb` (see [08](08-claude-desktop.md)); it downloads the server on first
-start exactly as here.
+Claude Desktop: the same launcher bundle in an `.mcpb`, and fno-cloud in a second `.mcpb` (see [08](08-claude-desktop.md));
+they download the server on first start exactly as here.
 
 ## Reused unchanged from ../xpp-vscode/server
 

@@ -112,17 +112,20 @@ What core's `runUdeSetup` writes (read, not changed — xpp-vscode is read-only 
 
 What fno-cloud adds around it:
 
-- The registry values are read before the setup and **restored** afterwards unless `makeVisualStudioActive=true` (then
-  they are set to the new configuration). Upstream follow-up: an option of `runUdeSetup` (`activate: false`, and a
-  configuration folder) would make the restore unnecessary.
+- `runUdeSetup` gets `activateInVisualStudio: makeVisualStudioActive` (core option since F&O Studio 0.23.2, default true
+  in VS Code): by default the setup leaves Visual Studio's active configuration alone; with `makeVisualStudioActive=true`
+  it makes the new configuration Visual Studio's active one unless Visual Studio already has one of this environment's.
 - A copy of the configuration in `%LOCALAPPDATA%\fno-studio\configs\<org>___<appVersion>.json`, recorded in
   `configs\environments.json` (org, Dataverse URL, both files) as the **active environment of the plugin**.
-- The launcher (`fno-studio` metadata server) resolves the configuration as: plugin option `config` → `XPP_CONFIG` →
-  **plugin's active environment** → registry → local AOS. fno-cloud uses the same order.
+- The launcher (`fno-studio` metadata server) resolves the configuration as: plugin option `config` → folders
+  (`packagesFolder`) → **plugin's active environment** → `XPP_CONFIG` → registry → local AOS. fno-cloud uses the same
+  order (the launcher's `resolveConfig`), except that folders mean `NOT AVAILABLE`.
 - Prerequisites are checked with core's `checkPrerequisites`; what needs administrator rights (LocalDB, .NET 4.8) is
   reported with the installer's page, never run. 16 GB free disk is required only when the org has no configuration yet.
-- Folders-only mode (`FNO_STUDIO_MODE=folders` or a non-empty `FNO_STUDIO_FOLDERS`; names to align with the launcher's
-  folders/read-only work): environment tools answer `NOT AVAILABLE` unless an environment was connected or configured.
+- Folders-only mode, one rule for both servers ([src/shared/mode.ts](../src/shared/mode.ts) `isFoldersOnly`): the option
+  `packagesFolder` (env `FNO_STUDIO_PACKAGES`) is set and `config` (`FNO_STUDIO_CONFIG`) is not. The launcher then
+  starts the server from the folders, and every fno-cloud environment tool (status, deploy, tests, data, select, connect)
+  answers `NOT AVAILABLE`, even when the plugin has an active environment: the folders win, as in the launcher.
 
 ## Deploy, sync, tests
 
@@ -190,7 +193,7 @@ environment"): never `org2f1d2adc` or a configuration whose custom folder is a r
 ## Risks and follow-ups
 
 - Token lifetime over long jobs (core's `Dataverse` holds one token): give core a token callback per request.
-- `runUdeSetup` option to not touch the registry and to choose the configuration folder (removes the restore).
+- `runUdeSetup` option to choose the configuration folder (the registry part is done: `activateInVisualStudio`, 0.23.2).
 - Publisher client ID (decision D2).
 - `fno-studio login` CLI command: not built; `xpp_sign_in` covers it (the CLI's output would reach the model anyway).
 - Debugger tools (Phase 5) reuse `SignIn` for DebuggerProxy's `--accessToken`.

@@ -15155,7 +15155,6 @@ __export(main_exports, {
   selectPackages: () => selectPackages,
   serve: () => serve,
   summarizeRun: () => summarizeRun,
-  systemRegistry: () => systemRegistry,
   validate: () => validate
 });
 module.exports = __toCommonJS(main_exports);
@@ -15373,13 +15372,7 @@ function installServer(zip, manifest, root) {
     if ((0, import_fs2.existsSync)(dir) && !cachedServer(root, manifest)) {
       (0, import_fs2.rmSync)(dir, { recursive: true, force: true });
     }
-    try {
-      (0, import_fs2.renameSync)(staging, dir);
-    } catch (err) {
-      if (!cachedServer(root, manifest)) {
-        throw err;
-      }
-    }
+    renameWithRetry(staging, dir, () => !!cachedServer(root, manifest));
   } finally {
     (0, import_fs2.rmSync)(staging, { recursive: true, force: true });
   }
@@ -15388,6 +15381,23 @@ function installServer(zip, manifest, root) {
     throw new LauncherError(`The server could not be installed into ${dir}.`);
   }
   return exe;
+}
+function renameWithRetry(from, to, installedByOther) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      (0, import_fs2.renameSync)(from, to);
+      return;
+    } catch (err) {
+      if (installedByOther()) {
+        return;
+      }
+      const code = err.code;
+      if (attempt >= 30 || !(code === "EPERM" || code === "EACCES" || code === "EBUSY")) {
+        throw err;
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    }
+  }
 }
 async function download(url, options = {}) {
   if (!url.startsWith("https://")) {
@@ -17795,7 +17805,6 @@ var PrivateServer = class {
 };
 
 // src/cloud/tools.ts
-var import_child_process10 = require("child_process");
 var import_fs18 = require("fs");
 var path20 = __toESM(require("path"));
 
@@ -18503,6 +18512,8 @@ async function runUdeSetup(dataverseUrl, options) {
   const registered = await registeredConfigurationOf(orgName2.toLowerCase());
   if (registered) {
     step(`Visual Studio keeps its configuration of this environment: ${registered}`);
+  } else if (options.activateInVisualStudio === false) {
+    step("Visual Studio's active configuration was left unchanged.");
   } else {
     await exec("reg", ["add", ConfigurationsKey, "/v", "CurrentMetadataConfig", "/t", "REG_SZ", "/d", configFile, "/f"]);
     await exec("reg", ["add", ConfigurationsKey, "/v", "FrameworkDirectory", "/t", "REG_SZ", "/d", pld, "/f"]);
@@ -18806,14 +18817,6 @@ async function runTests(request, options) {
 }
 
 // src/cloud/tools.ts
-var systemRegistry = {
-  read: readRegistryValue2,
-  write: (name, value) => reg(["add", ConfigurationsKey, "/v", name, "/t", "REG_SZ", "/d", value, "/f"]),
-  remove: (name) => reg(["delete", ConfigurationsKey, "/v", name, "/f"])
-};
-function reg(args) {
-  return new Promise((resolve10, reject) => (0, import_child_process10.execFile)("reg", args, { windowsHide: true }, (err) => err ? reject(err) : resolve10()));
-}
 var DataTools = /* @__PURE__ */ new Set(["xpp_request_database_credentials", "xpp_query_data", "xpp_reconcile_data"]);
 var NoDatabaseAccess = "NO DATABASE ACCESS: the environment's database needs temporary credentials.\nNEXT: " + Next.credentials;
 var DevelopmentType = "onlinedev";
@@ -19391,30 +19394,18 @@ ${lines.join("\n")}`,
       "Tell the user what to install or free; F&O Studio does not run installers or anything that needs administrator rights. Then call xpp_connect_environment again."
     );
   }
-  const registry = s.registry ?? systemRegistry;
   const setup = s.setup ?? runUdeSetup;
   return start("connect", `Environment setup of ${org} (application ${environment.applicationVersion})`, org, async ({ progress, signal }) => {
-    const before = { config: await registry.read("CurrentMetadataConfig"), framework: await registry.read("FrameworkDirectory") };
     const activeEnv = await s.environments.active("Environment setup").then((a) => a.env).catch(() => void 0);
-    let xppConfig;
-    try {
-      xppConfig = await setup(url, {
-        tokens: s.signIn,
-        serverExe,
-        progress: { report: (message) => progress.report(message) },
-        signal,
-        activeEnvironment: async () => activeEnv
-      });
-    } finally {
-      if (!makeVisualStudioActive) {
-        await restoreRegistry(registry, before);
-      }
-    }
+    const xppConfig = await setup(url, {
+      tokens: s.signIn,
+      serverExe,
+      progress: { report: (message) => progress.report(message) },
+      signal,
+      activeEnvironment: async () => activeEnv,
+      activateInVisualStudio: makeVisualStudioActive
+    });
     const json = JSON.parse((await import_fs18.promises.readFile(xppConfig, "utf8")).replace(/^\uFEFF/, ""));
-    if (makeVisualStudioActive) {
-      await registry.write("CurrentMetadataConfig", xppConfig);
-      await registry.write("FrameworkDirectory", json.FrameworkDirectory);
-    }
     const configFile = path20.join(s.environments.configsFolder, path20.basename(xppConfig));
     await import_fs18.promises.mkdir(s.environments.configsFolder, { recursive: true });
     await import_fs18.promises.copyFile(xppConfig, configFile);
@@ -19428,17 +19419,8 @@ ${lines.join("\n")}`,
     });
     return `CONNECTED: ${org} (application ${environment.applicationVersion}) is the active environment for F&O Studio in Claude.
 Configuration: ${configFile} (copy of ${xppConfig}). Metadata: ${json.FrameworkDirectory}. Custom models: ${json.ModelStoreFolder}.
-` + (makeVisualStudioActive ? "Visual Studio's active configuration is now this one too.\n" : "Visual Studio's active configuration was not changed.\n") + "NEXT: restart the plugin's MCP servers (/mcp) so the fno-studio metadata server uses it.";
+` + (makeVisualStudioActive ? "Visual Studio's active configuration is this environment's too (it keeps its own if it already had one of this environment).\n" : "Visual Studio's active configuration was not changed.\n") + "NEXT: restart the plugin's MCP servers (/mcp) so the fno-studio metadata server uses it.";
   });
-}
-async function restoreRegistry(registry, before) {
-  for (const [name, value] of [["CurrentMetadataConfig", before.config], ["FrameworkDirectory", before.framework]]) {
-    const now = await registry.read(name).catch(() => void 0);
-    if (now === value) {
-      continue;
-    }
-    await (value === void 0 ? registry.remove(name) : registry.write(name, value)).catch(() => void 0);
-  }
 }
 
 // src/cloud/main.ts
@@ -19561,6 +19543,5 @@ if (require.main === module) {
   selectPackages,
   serve,
   summarizeRun,
-  systemRegistry,
   validate
 });

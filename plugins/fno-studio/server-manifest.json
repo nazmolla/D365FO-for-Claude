@@ -1,7 +1,7 @@
 {
-  "version": "0.23.1",
-  "file": "fno-studio-server-0.23.1.zip",
-  "url": "https://github.com/nazmolla/xpp-vscode/releases/download/v0.23.1/fno-studio-server-0.23.1.zip",
-  "sha256": "787a3462679c9285577d1a11424895188b8a4b536577d0adec864495160d5422",
+  "version": "0.23.2",
+  "file": "fno-studio-server-0.23.2.zip",
+  "url": "https://github.com/nazmolla/xpp-vscode/releases/download/v0.23.2/fno-studio-server-0.23.2.zip",
+  "sha256": "265871bdf3fab12feffa8c36f6f0454f3e0dbd028e2db1066499b6fb7f2bd6f3",
   "exe": "XppVsCode.Server.exe"
 }

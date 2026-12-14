@@ -114,11 +114,7 @@ function sandbox(o = {}) {
         ...o.mode === 'folders' ? { FNO_STUDIO_PACKAGES: pld } : {},
     };
     const registry = o.registry ?? new Map();
-    const fakeRegistry = {
-        read: async (/** @type {string} */ n) => registry.get(n),
-        write: async (/** @type {string} */ n, /** @type {string} */ v) => { registry.set(n, v); },
-        remove: async (/** @type {string} */ n) => { registry.delete(n); },
-    };
+    const fakeRegistry = { read: async (/** @type {string} */ n) => registry.get(n) };
     const msal = o.msal === undefined ? fakeMsal() : o.msal;
     const environments = new cloud.Environments({
         root: env.FNO_STUDIO_CACHE, env, cwd: projectDir, readRegistry: fakeRegistry.read,
@@ -132,7 +128,6 @@ function sandbox(o = {}) {
         serverLaunch: async () => ({ command: process.execPath, prefix: [path.join(Fixtures, 'fake-server.js'), record] }),
         overrides: {
             environments,
-            registry: fakeRegistry,
             serverExe: async () => 'C:\\fake\\XppVsCode.Server.exe',
             publicAddress: async () => '203.0.113.10',
             startWaitMs: 2000,
@@ -596,11 +591,8 @@ test('xpp_connect_environment: checks, prerequisites, setup as an operation with
         overrides: {
             prerequisites: async () => [{ id: 'windows', label: 'Windows', ok: true, detail: 'ok' }],
             setup: async (/** @type {string} */ url, /** @type {any} */ options) => {
-                setups.push({ url, serverExe: options.serverExe });
+                setups.push({ url, serverExe: options.serverExe, activateInVisualStudio: options.activateInVisualStudio });
                 options.progress.report('Downloading PackagesLocalDirectory.zip: 50%', 'download');
-                // What the core's setup does to the registry when Visual Studio has no configuration of this environment.
-                registry.set('CurrentMetadataConfig', 'C:\\written-by-setup.json');
-                registry.set('FrameworkDirectory', 'C:\\written-by-setup');
                 const written = path.join(process.env.LOCALAPPDATA ?? '', 'Microsoft', 'Dynamics365', 'XPPConfig', 'contoso___10.0.2790.108.json');
                 return written;
             },
@@ -645,9 +637,8 @@ test('xpp_connect_environment: checks, prerequisites, setup as an operation with
     } finally {
         http2.restore();
     }
-    assert.deepEqual(setups, [{ url: 'https://contoso.crm.dynamics.com', serverExe: 'C:\\fake\\XppVsCode.Server.exe' }]);
-    assert.equal(registry.get('CurrentMetadataConfig'), 'C:\\VS\\other___10.0.1.json', 'registry restored');
-    assert.equal(registry.get('FrameworkDirectory'), 'C:\\VS\\PLD');
+    assert.deepEqual(setups, [{ url: 'https://contoso.crm.dynamics.com', serverExe: 'C:\\fake\\XppVsCode.Server.exe', activateInVisualStudio: false }],
+        'the core setup leaves Visual Studio\'s active configuration alone');
     const own = path.join(box.env.FNO_STUDIO_CACHE, 'configs', 'contoso___10.0.2790.108.json');
     assert.ok(fs.existsSync(own), 'the plugin keeps its own configuration');
     const state = JSON.parse(fs.readFileSync(path.join(box.env.FNO_STUDIO_CACHE, 'configs', 'environments.json'), 'utf8'));

@@ -4,7 +4,7 @@ Plans for bringing F&O Studio's AI tooling to **Claude Desktop and Claude Code**
 independent of VS Code and the extension, for **functional consultants first** (developers keep F&O Studio for VS Code
 for designers), **read-only by default**.
 The source of everything ported here is the VS Code extension in [../upstream/xpp-vscode](../upstream/xpp-vscode)
-(version 0.17.1 when these plans were written; the submodule is now pinned to v0.23.1, see the [implementation plan](implementation-plan.md) for the current facts).
+(version 0.17.1 when these plans were written; the submodule is now pinned to v0.23.2, see the [implementation plan](implementation-plan.md) for the current facts).
 
 ## Scope
 

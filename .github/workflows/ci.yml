@@ -30,5 +30,5 @@ jobs:
         run: |
           npx -y @anthropic-ai/claude-code plugin validate ./plugins/fno-studio --strict
           npx -y @anthropic-ai/claude-code plugin validate . --strict
-      # Claude Desktop: validates and packs dist/fno-studio-<ver>.mcpb and dist/skills/xpp.zip with the official mcpb CLI (unsigned)
+      # Claude Desktop: validates and packs dist/fno-studio-<ver>.mcpb, dist/fno-cloud-<ver>.mcpb and dist/skills/xpp.zip with the official mcpb CLI (unsigned)
       - run: npm run desktop

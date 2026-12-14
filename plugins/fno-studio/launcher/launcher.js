@@ -926,13 +926,7 @@ function installServer(zip, manifest, root) {
     if ((0, import_fs7.existsSync)(dir) && !cachedServer(root, manifest)) {
       (0, import_fs7.rmSync)(dir, { recursive: true, force: true });
     }
-    try {
-      (0, import_fs7.renameSync)(staging, dir);
-    } catch (err) {
-      if (!cachedServer(root, manifest)) {
-        throw err;
-      }
-    }
+    renameWithRetry(staging, dir, () => !!cachedServer(root, manifest));
   } finally {
     (0, import_fs7.rmSync)(staging, { recursive: true, force: true });
   }
@@ -941,6 +935,23 @@ function installServer(zip, manifest, root) {
     throw new LauncherError(`The server could not be installed into ${dir}.`);
   }
   return exe;
+}
+function renameWithRetry(from, to, installedByOther) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      (0, import_fs7.renameSync)(from, to);
+      return;
+    } catch (err) {
+      if (installedByOther()) {
+        return;
+      }
+      const code = err.code;
+      if (attempt >= 30 || !(code === "EPERM" || code === "EACCES" || code === "EBUSY")) {
+        throw err;
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    }
+  }
 }
 async function download(url, options = {}) {
   if (!url.startsWith("https://")) {
