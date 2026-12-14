@@ -1,7 +1,7 @@
 {
   "name": "fno-studio",
   "displayName": "F&O Studio",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Dynamics 365 Finance & Operations for functional consultants and developers: explain standard processes, security and licenses, data questions, tests and reconciliations from the application's metadata. Read-only by default; deploy, tests and environment setup with the cloud tools. No Visual Studio or VS Code needed.",
   "author": {
     "name": "Mohamed Nazmi",
