@@ -1,6 +1,8 @@
 # F&O Studio for Claude: porting plans
 
-Plans for bringing F&O Studio's AI tooling to **Claude Code as a plugin**, without VS Code.
+Plans for bringing F&O Studio's AI tooling to **Claude Desktop and Claude Code**, without VS Code: completely
+independent of VS Code and the extension, for **functional consultants first** (developers keep F&O Studio for VS Code
+for designers), **read-only by default**.
 The source of everything ported here is the VS Code extension in [../upstream/xpp-vscode](../upstream/xpp-vscode)
 (version 0.17.1 when these plans were written; the submodule is now pinned to v0.23.1, see the [implementation plan](implementation-plan.md) for the current facts).
 
@@ -22,6 +24,7 @@ The source of everything ported here is the VS Code extension in [../upstream/xp
 | 05 | [Agents, skills, hooks](05-agents-skills-hooks.md) | Generating Claude subagents from the same definitions, skills, permission hooks, monitors |
 | 06 | [Distribution and release](06-distribution-release.md) | Shipping the server binaries, marketplace, signing, CI |
 | 07 | [Roadmap and risks](07-roadmap-risks.md) | Phases, estimates, decisions, risks |
+| 08 | [Claude Desktop](08-claude-desktop.md) | The .mcpb bundle, what Desktop supports, how agents' value reaches Desktop users |
 | — | [Implementation plan](implementation-plan.md) | Approved phase-by-phase plan for this repo |
 
 ## Summary

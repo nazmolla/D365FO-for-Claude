@@ -1,7 +1,7 @@
 import { spawn } from 'child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import * as path from 'path';
-import { listConfigurations, readRegistryValue } from '../../upstream/xpp-vscode/core/src/environment/discovery';
+import { compareVersions, listConfigurations, readRegistryValue } from '../../upstream/xpp-vscode/core/src/environment/discovery';
 import {
     DiscoveryOptions, findProjects, pluginOptions, projectDirectory, Resolved, resolveAll, resolveConfig, resolveProject, resolveRules,
 } from './discovery';
@@ -9,6 +9,7 @@ import { cacheRoot, cachedServer, ensureServer, loadManifest, ServerManifest } f
 import { LauncherError, Log, stderrLog } from './log';
 
 export * from './discovery';
+export * from './folders';
 export * from './install';
 export * from './zip';
 export { LauncherError } from './log';
@@ -17,18 +18,35 @@ export { LauncherError } from './log';
 const pluginRoot = () => path.resolve(__dirname, '..');
 export const manifestFile = () => path.join(pluginRoot(), 'server-manifest.json');
 
-/** Arguments for XppVsCode.Server.exe. Never --allow-data: the MCP server the model drives gets no business data. */
+/**
+ * Arguments for XppVsCode.Server.exe. Never --allow-data: the MCP server the model drives gets no business data.
+ * --read-only unless the user allowed changes.
+ */
 export function serverArgs(resolved: Resolved): string[] {
     const args = ['--config', resolved.config.configFile];
     if (resolved.project) args.push('--project', resolved.project.file);
     if (resolved.rules) args.push('--rules', resolved.rules.file);
-    args.push('--workspace', resolved.projectDir, '--activity-log', '--tool-list', 'full');
+    if (resolved.workspace) args.push('--workspace', resolved.workspace);
+    args.push('--activity-log', '--tool-list', 'full');
+    if (resolved.readOnly) args.push('--read-only');
     return args;
 }
 
-function discoveryOptions(env: NodeJS.ProcessEnv): DiscoveryOptions {
-    const local = env.LOCALAPPDATA ? path.join(env.LOCALAPPDATA, 'fno-studio', 'config') : undefined;
-    return { env, cwd: process.cwd(), localConfigFolder: local };
+/** The last server release without --read-only: an older server ignores the flag, so the launcher refuses to start it read-only. */
+export const LastServerWithoutReadOnly = '0.23.1';
+
+export function supportsReadOnly(version: string | undefined): boolean | undefined {
+    return version ? compareVersions(version, LastServerWithoutReadOnly) > 0 : undefined;
+}
+
+export function discoveryOptions(env: NodeJS.ProcessEnv, cwd = process.cwd()): DiscoveryOptions {
+    const fnoStudio = env.LOCALAPPDATA ? path.join(env.LOCALAPPDATA, 'fno-studio') : undefined;
+    return {
+        env, cwd,
+        localConfigFolder: fnoStudio && path.join(fnoStudio, 'config'),
+        configsFolder: fnoStudio && path.join(fnoStudio, 'configs'),
+        desktop: /^claude-desktop$/i.test(env.FNO_STUDIO_HOST?.trim() ?? ''),
+    };
 }
 
 /** Starts the server as this process's MCP server: stdio passed straight through, exit code forwarded. */
@@ -38,8 +56,15 @@ async function serve(env: NodeJS.ProcessEnv, log: Log): Promise<number> {
     }
     const resolved = await resolveAll(pluginOptions(env), discoveryOptions(env));
     const server = await ensureServer(loadManifest(manifestFile()), env, log);
+    if (resolved.readOnly && supportsReadOnly(server.version) === false) {
+        throw new LauncherError(`The F&O Studio server ${server.version} cannot run read-only (--read-only came after ${LastServerWithoutReadOnly}).`,
+            'Update the plugin (it pins a newer server), or turn on the option `allowChanges` if changes are what you want.');
+    }
+    if (resolved.readOnly && server.version === undefined) {
+        log('XPP_SERVER_EXE: started with --read-only; a server of version ' + LastServerWithoutReadOnly + ' or older ignores it.');
+    }
     log(`server ${server.version ?? ''} (${server.source}) | config ${resolved.config.configFile} (${resolved.config.source}) | `
-        + `project ${resolved.project ? `${resolved.project.file} (${resolved.project.source})` : 'none'} | rules ${resolved.rules?.file ?? 'none'}`);
+        + `mode ${resolved.readOnly ? 'read-only' : 'changes allowed'} | project ${resolved.project ? `${resolved.project.file} (${resolved.project.source})` : 'none'} | rules ${resolved.rules?.file ?? 'none'}`);
     recordStart(env, resolved, server.exe);
     const child = spawn(server.exe, serverArgs(resolved), { stdio: 'inherit', windowsHide: true });
     const stop = () => {
@@ -61,12 +86,16 @@ async function serve(env: NodeJS.ProcessEnv, log: Log): Promise<number> {
     });
 }
 
+/** The plugin's version (Claude Code), or the bundle's (Claude Desktop .mcpb: manifest.json). */
 function pluginVersion(): string | undefined {
-    try {
-        return JSON.parse(readFileSync(path.join(pluginRoot(), '.claude-plugin', 'plugin.json'), 'utf8')).version;
-    } catch {
-        return undefined;
+    for (const file of [path.join(pluginRoot(), '.claude-plugin', 'plugin.json'), path.join(pluginRoot(), 'manifest.json')]) {
+        try {
+            return JSON.parse(readFileSync(file, 'utf8')).version;
+        } catch {
+            // next
+        }
     }
+    return undefined;
 }
 
 const lastStartFile = (env: NodeJS.ProcessEnv) => path.join(cacheRoot(env), 'last-start.json');
@@ -80,7 +109,7 @@ function recordStart(env: NodeJS.ProcessEnv, resolved: Resolved, exe: string): v
         mkdirSync(cacheRoot(env), { recursive: true });
         writeFileSync(lastStartFile(env), JSON.stringify({
             time: new Date().toISOString(), projectDir: resolved.projectDir, config: resolved.config.configFile, configSource: resolved.config.source,
-            project: resolved.project?.file, rules: resolved.rules?.file, server: exe,
+            project: resolved.project?.file, rules: resolved.rules?.file, server: exe, readOnly: resolved.readOnly,
         }, null, 2));
     } catch {
         // informational only
@@ -98,7 +127,10 @@ function lastStart(env: NodeJS.ProcessEnv): unknown {
 async function status(env: NodeJS.ProcessEnv, json: boolean): Promise<number> {
     const options = discoveryOptions(env);
     const plugin = pluginOptions(env);
-    const result: Record<string, unknown> = { plugin: pluginVersion(), projectDir: projectDirectory(options) };
+    const result: Record<string, unknown> = {
+        plugin: pluginVersion(), projectDir: projectDirectory(options),
+        mode: plugin.allowChanges ? 'changes allowed (option allowChanges)' : 'read-only (turn on Allow changes, option allowChanges, to make changes)',
+    };
     let ok = true;
     const attempt = <T>(key: string, f: () => T) => {
         try {
@@ -189,7 +221,7 @@ function projectList(env: NodeJS.ProcessEnv): number {
 
 const Usage = `fno-studio: F&O Studio for Claude Code
 
-  fno-studio status [--json]   configuration, project, rules and server the MCP server starts with
+  fno-studio status [--json]   configuration, project, rules, mode and server the MCP server starts with
   fno-studio config            metadata configurations on this machine
   fno-studio project           X++ projects (*.rnrproj) under the project folder
   launcher.js serve            run the F&O Studio MCP server over stdio (used by .mcp.json)

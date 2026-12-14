@@ -29,9 +29,14 @@ plugins/fno-studio/                  (plugin root)
   "license": "Apache-2.0",
   "keywords": ["dynamics365", "finance-operations", "x++", "d365fo", "erp"],
   "userConfig": {
+    "packagesFolder": { "type": "string", "title": "PackagesLocalDirectory (folders mode)", "description": "…", "default": "" },
+    "customFolder":   { "type": "string", "title": "Custom metadata folder (folders mode)", "description": "…", "default": "" },
+    "xrefServer":     { "type": "string", "title": "Cross-reference SQL Server (folders mode)", "description": "…", "default": "" },
+    "xrefDatabase":   { "type": "string", "title": "Cross-reference database (folders mode)", "description": "…", "default": "" },
     "config":  { "type": "string", "title": "D365FO configuration", "description": "…", "default": "" },
     "project": { "type": "string", "title": "X++ project (.rnrproj)", "description": "…", "default": "" },
-    "rules":   { "type": "string", "title": "Team rules file", "description": "…", "default": "" }
+    "rules":   { "type": "string", "title": "Team rules file", "description": "…", "default": "" },
+    "allowChanges": { "type": "boolean", "title": "Allow changes", "description": "…", "default": false }
   }
 }
 ```
@@ -41,6 +46,9 @@ Differences to the first draft, decided by `claude plugin validate`:
   `network` 2.1.328+). Add them when the minimum supported version allows.
 - `clientId` (Phase 3) and `allowData` (Phase 4) are added with the features that read them, not as placeholders.
 - Empty `default`s so `${user_config.*}` always resolves; the launcher treats an empty or unsubstituted value as unset.
+  Cowork also needs them: it skips an MCP server whose referenced option has no default (it never prompts).
+- Folder options are `string`, not `directory`: they accept `%LOCALAPPDATA%\...` (the launcher expands `%NAME%`) and
+  stay editable as text in `/config`. `allowChanges` is a `boolean` (substituted as `true`/`false`).
 
 ## .mcp.json
 
@@ -53,7 +61,12 @@ Differences to the first draft, decided by `claude plugin validate`:
       "env": {
         "FNO_STUDIO_CONFIG": "${user_config.config}",
         "FNO_STUDIO_PROJECT": "${user_config.project}",
-        "FNO_STUDIO_RULES": "${user_config.rules}"
+        "FNO_STUDIO_RULES": "${user_config.rules}",
+        "FNO_STUDIO_PACKAGES": "${user_config.packagesFolder}",
+        "FNO_STUDIO_CUSTOM_FOLDER": "${user_config.customFolder}",
+        "FNO_STUDIO_XREF_SERVER": "${user_config.xrefServer}",
+        "FNO_STUDIO_XREF_DATABASE": "${user_config.xrefDatabase}",
+        "FNO_STUDIO_ALLOW_CHANGES": "${user_config.allowChanges}"
       }
     }
   }
@@ -68,12 +81,21 @@ Options go through `env`, not `args`: an empty option would otherwise become an 
 Reproduces what [mcpProvider.ts](../upstream/xpp-vscode/src/mcpProvider.ts) does, without `vscode` and without VS Code's
 private state (the stopgap `scripts/claude-code-mcp.js` in xpp-vscode reads `state.vscdb`; the plugin doesn't):
 
-1. **Configuration**: plugin option `config` → env `XPP_CONFIG` → registry
+1. **Configuration**: plugin option `config` → **folders mode** (option `packagesFolder`, see below) → env `XPP_CONFIG` → registry
    `HKCU\Software\Microsoft\Dynamics\AX7\Development\Configurations` `CurrentMetadataConfig` → local AOS (cloud-hosted
    or VHD, configuration written to `%LOCALAPPDATA%\fno-studio\config`) → error with a hint that lists the
    configurations on the machine. A value is a path, an XPPConfig file name, or a configuration name (newest
    application version). The configuration's `FrameworkDirectory\bin` must exist. The registry/XPPConfig reading is
    [core/src/environment/discovery.ts](../upstream/xpp-vscode/core/src/environment/discovery.ts), bundled from the submodule.
+   **Folders mode** ([src/launcher/folders.ts](../src/launcher/folders.ts)): PackagesLocalDirectory (must hold
+   `bin\Microsoft.Dynamics.AX.Metadata.dll`; the UDE version folder above it is accepted), optional custom folder,
+   optional cross-reference database (name `[A-Za-z0-9_.-]`, server defaults to `(LocalDB)\MSSQLLocalDB`). The launcher
+   writes `%LOCALAPPDATA%\fno-studio\configs\folders-<hash>[___<version>].json` with every `Template_xppconfig.json`
+   member ([core/src/environment/config.ts](../upstream/xpp-vscode/core/src/environment/config.ts)) plus
+   `ReferencePackagesPaths`/`FrameworkDirectory`, `ModelStoreFolder`/`DebugSourceFolder` (only with a custom folder) and
+   the cross-reference names (only when given); no `RuntimePackagesDirectory` (builds need the junctions UDE setup
+   creates). Same folders, same file; rewritten only when its content changes. Never the registry, never Microsoft's
+   XPPConfig folder. Custom folder or database without PackagesLocalDirectory is an error.
 2. **Project**: plugin option `project` → env `XPP_PROJECT` → the first `*.rnrproj` under `CLAUDE_PROJECT_DIR` (else the
    working folder), breadth first, 4 levels, at most 2000 folders, skipping hidden folders, `bin`, `obj`, `packages`,
    `node_modules`, `upstream`. An explicit value that doesn't exist is an error, not a silent fallback.
@@ -85,15 +107,19 @@ private state (the stopgap `scripts/claude-code-mcp.js` in xpp-vscode reads `sta
    [server-manifest.json](../plugins/fno-studio/server-manifest.json), extract (zip slip, absolute paths, `..`, ADS,
    symlinks, encryption and zip64 refused; CRC checked) into a staging folder, rename into place. The current and one
    previous version are kept. `FNO_STUDIO_CACHE` moves the cache (tests).
-5. Spawn with `--config <json> [--project <rnrproj>] [--rules <file>] --workspace <project folder> --activity-log
-   --tool-list full`, stdio inherited (stdout is protocol only; launcher and server logs go to stderr), exit code
+5. Spawn with `--config <json> [--project <rnrproj>] [--rules <file>] [--workspace <project folder>] --activity-log
+   --tool-list full [--read-only]`: `--read-only` unless the option `allowChanges` is true. A pinned server of version
+   0.23.1 or older ignores `--read-only`, so the launcher refuses to start it read-only (`XPP_SERVER_EXE`: a warning).
+   Claude Desktop (`FNO_STUDIO_HOST=claude-desktop`) has no project folder: no `*.rnrproj` search, and `--workspace`
+   only with a project option (its folder). stdio inherited (stdout is protocol only; launcher and server logs go to stderr), exit code
    forwarded, child killed when the launcher is stopped. Never `--allow-data` (see 03).
 6. Failure paths (not Windows, no configuration, missing PackagesLocalDirectory, checksum mismatch) write the reason
    and a hint to stderr and exit 1, so `/mcp` shows why.
 7. `%LOCALAPPDATA%\fno-studio\last-start.json` records what the server last started with; `fno-studio status` shows
    it, because Claude's shell doesn't receive the plugin options.
 
-Optional later: an `.mcpb` bundle instead of Node, once the format supports download-on-first-use.
+Claude Desktop: the same launcher bundle in an `.mcpb` (see [08](08-claude-desktop.md)); it downloads the server on first
+start exactly as here.
 
 ## Reused unchanged from ../xpp-vscode/server
 

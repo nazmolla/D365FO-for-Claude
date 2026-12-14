@@ -113,7 +113,121 @@ after(() => {
 
 test('plugin options: an unsubstituted ${user_config.x} or blank value counts as empty', () => {
     assert.deepEqual(launcher.pluginOptions({ FNO_STUDIO_CONFIG: '${user_config.config}', FNO_STUDIO_PROJECT: '  ', FNO_STUDIO_RULES: '"r.md"' }),
-        { config: undefined, project: undefined, rules: 'r.md' });
+        { config: undefined, project: undefined, rules: 'r.md', packages: undefined, customFolder: undefined, xrefServer: undefined,
+            xrefDatabase: undefined, allowChanges: false });
+});
+
+test('allowChanges: off unless set to true; read-only adds --read-only to the server arguments', async () => {
+    for (const value of [undefined, '', '${user_config.allowChanges}', 'false', '0', 'no']) {
+        assert.equal(launcher.pluginOptions({ FNO_STUDIO_ALLOW_CHANGES: value }).allowChanges, false, String(value));
+    }
+    for (const value of ['true', 'TRUE', '1', 'yes']) {
+        assert.equal(launcher.pluginOptions({ FNO_STUDIO_ALLOW_CHANGES: value }).allowChanges, true, value);
+    }
+    const { files } = machine();
+    const base = { readRegistry: noRegistry };
+    const readOnly = await launcher.resolveAll(launcher.pluginOptions({ FNO_STUDIO_CONFIG: files.demoNew }), opts({}, base));
+    assert.equal(readOnly.readOnly, true);
+    assert.equal(launcher.serverArgs(readOnly).at(-1), '--read-only');
+    const changes = await launcher.resolveAll(launcher.pluginOptions({ FNO_STUDIO_CONFIG: files.demoNew, FNO_STUDIO_ALLOW_CHANGES: 'true' }), opts({}, base));
+    assert.ok(!launcher.serverArgs(changes).includes('--read-only'));
+    assert.equal(launcher.supportsReadOnly('0.23.1'), false);
+    assert.equal(launcher.supportsReadOnly('0.23.2'), true);
+    assert.equal(launcher.supportsReadOnly(undefined), undefined);
+});
+
+/** A PackagesLocalDirectory under a UDE-style version folder, with the assembly folders mode checks for. */
+function packagesFolder() {
+    const pld = path.join(tmp, 'Dynamics365', '10.0.9.1', 'PackagesLocalDirectory');
+    write(path.join(pld, 'bin', 'Microsoft.Dynamics.AX.Metadata.dll'), 'MZ');
+    const custom = path.join(tmp, 'CustomMetadata');
+    fs.mkdirSync(custom, { recursive: true });
+    return { pld, custom };
+}
+
+test('folders mode: writes its own XPPConfig-format file with every template member, stable and idempotent', async () => {
+    const { pld, custom } = packagesFolder();
+    const configs = path.join(tmp, 'configs');
+    fs.rmSync(configs, { recursive: true, force: true });
+    const first = await launcher.writeFoldersConfig({ packages: pld, customFolder: custom, xrefDatabase: 'XRef_demo' }, configs, tmp);
+    assert.equal(first.written, true);
+    assert.equal(path.dirname(first.file), configs);
+    assert.match(path.basename(first.file), /^folders-[0-9a-f]{10}___10\.0\.9\.1\.json$/);
+    const json = JSON.parse(fs.readFileSync(first.file, 'utf8'));
+    assert.ok(Object.keys(launcher.TemplateDefaults).length >= 20);
+    for (const key of [...Object.keys(launcher.TemplateDefaults), 'AosWebsiteName', 'AudienceUri', 'DatabaseServer', 'DefaultModelForNewProjects',
+        'EnableOfflineAuthentication', 'WebRoleDeploymentFolder']) {
+        assert.ok(key in json, key);
+    }
+    assert.deepEqual(json.ReferencePackagesPaths, [pld]);
+    assert.equal(json.FrameworkDirectory, pld);
+    assert.equal(json.ModelStoreFolder, custom);
+    assert.equal(json.DebugSourceFolder, custom);
+    assert.equal(json.CrossReferencesDbServerName, '(LocalDB)\\MSSQLLocalDB');
+    assert.equal(json.CrossReferencesDatabaseName, 'XRef_demo');
+    assert.equal(json.RuntimePackagesDirectory, undefined);
+    const again = await launcher.writeFoldersConfig({ packages: path.dirname(pld), customFolder: custom, xrefDatabase: 'XRef_demo' }, configs, tmp);
+    assert.deepEqual(again, { file: first.file, written: false });
+
+    const bare = await launcher.writeFoldersConfig({ packages: pld }, configs, tmp);
+    assert.notEqual(bare.file, first.file);
+    const bareJson = JSON.parse(fs.readFileSync(bare.file, 'utf8'));
+    assert.equal(bareJson.ModelStoreFolder, undefined);
+    assert.equal(bareJson.CrossReferencesDatabaseName, undefined);
+});
+
+test('folders mode: missing or wrong folders and unsafe cross-reference names are refused', () => {
+    const { pld, custom } = packagesFolder();
+    assert.throws(() => launcher.checkFolders({ packages: path.join(tmp, 'nope') }, tmp), /does not exist/);
+    assert.throws(() => launcher.checkFolders({ packages: custom }, tmp), /not a PackagesLocalDirectory/);
+    assert.throws(() => launcher.checkFolders({ packages: pld, customFolder: path.join(tmp, 'nope') }, tmp), /custom metadata folder does not exist/);
+    assert.throws(() => launcher.checkFolders({ packages: pld, xrefServer: 'srv' }, tmp), /needs the cross-reference database/);
+    assert.throws(() => launcher.checkFolders({ packages: pld, xrefDatabase: 'x]; DROP DATABASE y' }, tmp), /Not a database name/);
+    assert.throws(() => launcher.checkFolders({ packages: pld, xrefServer: "srv';--", xrefDatabase: 'db' }, tmp), /Not a SQL Server name/);
+    assert.equal(launcher.checkFolders({ packages: pld, xrefServer: '.\\SQLEXPRESS', xrefDatabase: 'db' }, tmp).xrefServer, '.\\SQLEXPRESS');
+    assert.equal(launcher.expandEnv('%FNO_TEST_ROOT%\\x', { FNO_TEST_ROOT: 'C:\\r' }), 'C:\\r\\x');
+    assert.equal(launcher.expandEnv('%NOT_SET_ANYWHERE%\\x', {}), '%NOT_SET_ANYWHERE%\\x');
+});
+
+test('config resolution: option "config", then folders, then XPP_CONFIG, then the registry; a hint names both ways', async () => {
+    const { files } = machine();
+    const { pld, custom } = packagesFolder();
+    const registry = async (/** @type {string} */ name) => name === 'CurrentMetadataConfig' ? files.other : undefined;
+    const configsFolder = path.join(tmp, 'configs');
+    const o = (/** @type {object} */ env = {}) => opts(env, { readRegistry: registry, configsFolder });
+
+    let r = await launcher.resolveConfig({ config: files.demoOld, packages: pld }, o({ XPP_CONFIG: files.demoNew }));
+    assert.equal(r.configFile, files.demoOld);
+    r = await launcher.resolveConfig({ packages: pld, customFolder: custom }, o({ XPP_CONFIG: files.demoNew }));
+    assert.equal(r.source, 'folders (plugin options)');
+    assert.equal(path.dirname(r.configFile), configsFolder);
+    assert.equal(r.frameworkDirectory, pld);
+    assert.equal(r.applicationVersion, '10.0.9.1');
+    r = await launcher.resolveConfig({}, o({ XPP_CONFIG: files.demoNew }));
+    assert.equal(r.source, 'XPP_CONFIG');
+    r = await launcher.resolveConfig({}, o());
+    assert.equal(r.source, 'registry CurrentMetadataConfig');
+
+    await assert.rejects(launcher.resolveConfig({ customFolder: custom }, o()), /need the PackagesLocalDirectory option/);
+    await assert.rejects(launcher.resolveConfig({}, opts({}, { configsFolder })), (/** @type {any} */ err) =>
+        /Two ways/.test(err.hint) && /setup tool/.test(err.hint) && /PackagesLocalDirectory/.test(err.hint));
+    // Never Microsoft's XPPConfig folder.
+    assert.ok(!fs.readdirSync(path.join(process.env.LOCALAPPDATA ?? '', 'Microsoft', 'Dynamics365', 'XPPConfig')).some(f => f.startsWith('folders-')));
+});
+
+test('Claude Desktop: no project search and no workspace unless a project is named', async () => {
+    const { files } = machine();
+    const work = path.join(tmp, 'desk');
+    const project = write(path.join(work, 'sub', 'P.rnrproj'));
+    const desk = (/** @type {object} */ env = {}) => opts(env, { cwd: work, desktop: true });
+    let r = await launcher.resolveAll({ config: files.demoNew }, desk());
+    assert.equal(r.project, undefined);
+    assert.equal(r.workspace, undefined);
+    assert.ok(!launcher.serverArgs(r).includes('--workspace'));
+    r = await launcher.resolveAll({ config: files.demoNew, project }, desk());
+    assert.equal(r.workspace, path.dirname(project));
+    assert.equal(launcher.discoveryOptions({ FNO_STUDIO_HOST: 'claude-desktop', LOCALAPPDATA: 'C:\\L' }).desktop, true);
+    assert.equal(launcher.discoveryOptions({ LOCALAPPDATA: 'C:\\L' }).configsFolder, path.join('C:\\L', 'fno-studio', 'configs'));
 });
 
 test('config: plugin option, then XPP_CONFIG, then the registry; names resolve to the newest version', async () => {
@@ -173,13 +287,13 @@ test('rules: option, else .xpp/agent-rules.md in the project folder', () => {
     assert.throws(() => launcher.resolveRules({ rules: 'nope.md' }, opts({ CLAUDE_PROJECT_DIR: work })), /does not exist/);
 });
 
-test('server arguments: full tool list, workspace, never --allow-data', () => {
+test('server arguments: full tool list, workspace, read-only, never --allow-data', () => {
     const args = launcher.serverArgs({
         projectDir: 'C:\\w', config: { configFile: 'C:\\c.json', source: 's', frameworkDirectory: 'C:\\p' },
-        project: { file: 'C:\\w\\P.rnrproj', source: 's' }, rules: { file: 'C:\\w\\r.md', source: 's' },
+        project: { file: 'C:\\w\\P.rnrproj', source: 's' }, rules: { file: 'C:\\w\\r.md', source: 's' }, workspace: 'C:\\w', readOnly: true,
     });
     assert.deepEqual(args, ['--config', 'C:\\c.json', '--project', 'C:\\w\\P.rnrproj', '--rules', 'C:\\w\\r.md',
-        '--workspace', 'C:\\w', '--activity-log', '--tool-list', 'full']);
+        '--workspace', 'C:\\w', '--activity-log', '--tool-list', 'full', '--read-only']);
     assert.ok(!args.includes('--allow-data'));
 });
 

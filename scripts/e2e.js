@@ -1,7 +1,12 @@
 // End to end through the plugin's launcher: starts `launcher.js serve` as Claude Code would (stdio MCP), checks
 // initialize and tools/list (full schemas), and runs read-only tool calls with timeouts: the 16 calls of
 // upstream/xpp-vscode/scripts/smoke-test.ps1 plus three plugin checks. Nothing is written to metadata.
+// Read-only (the default): the change tools must be absent and a change call refused. --allow-changes: all tools listed.
+// --folders: folders mode, with the folders read from the configuration as if the user had given them (--no-xref: without
+// the cross-reference database; where-used must then say it is unavailable). --server <exe>: a locally built server
+// (XPP_SERVER_EXE); a released server older than --read-only refuses to start read-only.
 // Usage: node scripts/e2e.js [--config <XPPConfig json>] [--project <rnrproj>] [--cache <folder>] [--expect-download]
+//        [--server <exe>] [--allow-changes] [--folders [--no-xref]] [--desktop]   (env FNO_E2E_SERVER = --server)
 // The project is copied into .scratch/e2e first, so the original is never changed. Never point it at a configuration
 // whose custom metadata folder is a real project's repository.
 'use strict';
@@ -18,7 +23,14 @@ const config = arg('--config', path.join(process.env.LOCALAPPDATA || '', 'Micros
 const sourceProject = arg('--project', 'C:\\Users\\Mohamed Nazmi\\source\\repos\\XvsDemo\\XvsDemo.rnrproj');
 const cache = arg('--cache', '');
 const expectDownload = process.argv.includes('--expect-download');
-const ExpectedTools = 47;
+const serverExe = arg('--server', process.env.FNO_E2E_SERVER ?? '');
+const allowChanges = process.argv.includes('--allow-changes');
+const folders = process.argv.includes('--folders');
+const noXref = process.argv.includes('--no-xref');
+const desktop = process.argv.includes('--desktop');
+const ChangeTools = ['xpp_create_object', 'xpp_update_object', 'xpp_delete_object', 'xpp_apply_form_pattern', 'xpp_create_label',
+    'xpp_add_to_project', 'xpp_remove_from_project', 'xpp_build', 'xpp_package', 'xpp_set_report_design'];
+const ExpectedTools = allowChanges ? 47 : 47 - ChangeTools.length;
 const InitTimeoutMs = 600_000;
 const CallTimeoutMs = 120_000;
 
@@ -49,7 +61,7 @@ const calls = [
     ['xpp_read_object', { objectType: 'AxEnum', objectName: 'SalesStatus' }, 'Invoiced'],
     ['xpp_read_object', { objectType: 'AxMap', objectName: 'CustVendTable' }, 'CustVendTable'],
     ['xpp_get_form_layout', { formName: 'CustParameters', maxDepth: 2 }, 'Design'],
-    ['xpp_find_references', { objectType: 'AxClass', objectName: 'SalesFormLetter', memberName: 'construct' }, 'SalesFormLetter'],
+    ['xpp_find_references', { objectType: 'AxClass', objectName: 'SalesFormLetter', memberName: 'construct' }, noXref ? 'Where-used is unavailable' : 'SalesFormLetter'],
     ['xpp_read_label', { labelFileId: 'AccountsPayable', labelId: 'AccountField' }, 'Account'],
     ['xpp_read_label', { labelFileId: 'AccountsPayable', searchText: 'Vendor balance', maxResults: 3 }, 'AccountsPayable'],
     ['xpp_list_project_items', {}, 'XvsDemoPostService'],
@@ -58,8 +70,30 @@ const calls = [
 ];
 
 /** @type {NodeJS.ProcessEnv} */
-const env = { ...process.env, XPP_CONFIG: config, XPP_PROJECT: project, CLAUDE_PROJECT_DIR: work };
+const env = { ...process.env, XPP_PROJECT: project, CLAUDE_PROJECT_DIR: work };
 delete env.XPP_SERVER_EXE;
+delete env.XPP_CONFIG;
+for (const key of Object.keys(env).filter(k => k.startsWith('FNO_STUDIO_'))) delete env[key];
+if (folders) {
+    const json = JSON.parse(fs.readFileSync(config, 'utf8').replace(/^\uFEFF/, ''));
+    env.FNO_STUDIO_PACKAGES = json.FrameworkDirectory;
+    if (json.ModelStoreFolder) env.FNO_STUDIO_CUSTOM_FOLDER = json.ModelStoreFolder;
+    if (!noXref && json.CrossReferencesDatabaseName) {
+        env.FNO_STUDIO_XREF_SERVER = json.CrossReferencesDbServerName;
+        env.FNO_STUDIO_XREF_DATABASE = json.CrossReferencesDatabaseName;
+    }
+} else {
+    env.XPP_CONFIG = config;
+}
+if (serverExe) env.XPP_SERVER_EXE = path.resolve(serverExe);
+if (allowChanges) env.FNO_STUDIO_ALLOW_CHANGES = 'true';
+if (desktop) {
+    // As Claude Desktop starts it: no project folder, the project named in the options.
+    env.FNO_STUDIO_HOST = 'claude-desktop';
+    env.FNO_STUDIO_PROJECT = project;
+    delete env.CLAUDE_PROJECT_DIR;
+    delete env.XPP_PROJECT;
+}
 if (cache) env.FNO_STUDIO_CACHE = path.resolve(cache);
 
 const started = Date.now();
@@ -127,6 +161,8 @@ const report = (ok, line) => {
         const initMs = Date.now() - started;
         const info = init.result?.serverInfo;
         report(!!info, `initialize: ${info?.name} ${info?.version}, instructions ${init.result?.instructions?.length ?? 0} chars (${initMs} ms from start)`);
+        const readOnlyNote = /READ-ONLY MODE/.test(init.result?.instructions ?? '');
+        report(readOnlyNote === !allowChanges, `instructions ${readOnlyNote ? 'state' : 'do not state'} read-only mode`);
         child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
 
         let t = Date.now();
@@ -137,6 +173,15 @@ const report = (ok, line) => {
         const full = tools.filter((/** @type {any} */ x) => definitions.get(x.name) === JSON.stringify(x.inputSchema));
         report(tools.length === ExpectedTools && full.length === tools.length,
             `tools/list: ${tools.length} tools (expected ${ExpectedTools}), ${full.length} with full schemas, ${JSON.stringify(list.result).length} bytes (${Date.now() - t} ms)`);
+        const listedChanges = ChangeTools.filter(n => tools.some((/** @type {any} */ x) => x.name === n));
+        report(allowChanges ? listedChanges.length === ChangeTools.length : listedChanges.length === 0,
+            `change tools listed: ${listedChanges.length ? listedChanges.join(', ') : 'none'}`);
+        if (!allowChanges) {
+            // Refused before it reaches the metadata: nothing is created even if the policy were missing (the name is a probe name).
+            const res = await request('tools/call', { name: 'xpp_create_label', arguments: { labelFileId: 'XvsDemoLabels', labelId: 'XvsE2eReadOnlyProbe', text: 'probe' } }, CallTimeoutMs);
+            const text = String(res.result?.content?.[0]?.text ?? res.error?.message ?? '');
+            report(res.result?.isError === true && /runs read-only/.test(text), `change call refused: ${text.slice(0, 90)}`);
+        }
 
         for (const [name, args, expect] of calls) {
             t = Date.now();
@@ -145,7 +190,9 @@ const report = (ok, line) => {
             try {
                 const res = await request('tools/call', { name, arguments: args }, CallTimeoutMs);
                 text = res.error ? `RPC ERROR ${res.error.message}` : String(res.result?.content?.[0]?.text ?? '');
-                ok = !res.error && !res.result?.isError && text.includes(expect);
+                // Without the cross-reference database where-used answers with an error that says so.
+                const expectError = noXref && name === 'xpp_find_references';
+                ok = !res.error && !!res.result?.isError === expectError && text.includes(expect);
             } catch (err) {
                 text = String(/** @type {Error} */ (err).message);
             }

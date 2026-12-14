@@ -6,7 +6,13 @@ and marketplace live in this separate repo (D5); the shared core lives in `xpp-v
 submodule (D1).
 
 Status: Phase 0 **done**, Phase 2 **in progress** (MVP built: launcher, agents, skills, CLI; see below), Phase 3 core
-extraction done upstream.
+extraction done upstream, **Desktop track** D1–D3 built (see below).
+
+**Product direction** (decided 2026-12): the Claude product is completely independent of VS Code and the extension,
+targets **both Claude Desktop and Claude Code**, and is for **functional consultants first** (explain the standard,
+security and licenses, data questions, tests, reconciliations); developers keep F&O Studio for VS Code for designers.
+**Read-only by default** (server `--read-only`); the option **Allow changes** turns the change tools on. Two ways to
+start: connect via the setup tool (fno-cloud, coming) or give the folders (folders mode).
 
 ## What F&O Studio v0.23.1 brings (upstream facts the plan builds on)
 
@@ -60,27 +66,51 @@ Docs moved, README, LICENSE, toolchain (Node 20+, TypeScript, esbuild, `node --t
 
 ## Phase 2 — Plugin MVP (1 week) — docs 02, 05 — IN PROGRESS
 Built:
-- `plugin.json` (userConfig `config`, `project`, `rules`), `.mcp.json` (server `fno-studio` = `node
+- `plugin.json` (userConfig `config`, `project`, `rules`, folders mode `packagesFolder`, `customFolder`, `xrefServer`,
+  `xrefDatabase`, and `allowChanges`), `.mcp.json` (server `fno-studio` = `node
   ${CLAUDE_PLUGIN_ROOT}/launcher/launcher.js serve`, options passed as env `FNO_STUDIO_CONFIG/PROJECT/RULES` from
   `${user_config.*}`), `marketplace.json`.
-- Launcher (`src/launcher`, bundled with esbuild): configuration = plugin option → `XPP_CONFIG` → registry
+- Launcher (`src/launcher`, bundled with esbuild): configuration = plugin option → folders mode (D2) → `XPP_CONFIG` → registry
   `CurrentMetadataConfig` → local AOS (cloud-hosted/VHD) → clear error listing the configurations; project = plugin
   option → `XPP_PROJECT` → first `*.rnrproj` under `CLAUDE_PROJECT_DIR` (4 levels, skips hidden/bin/obj/node_modules);
   rules = plugin option → `.xpp/agent-rules.md`. Server = `XPP_SERVER_EXE` → cache
   `%LOCALAPPDATA%\fno-studio\server\<ver>` → download from the xpp-vscode release (HTTPS, no auth), SHA-256 against
   `server-manifest.json`, zip-slip-safe extraction, atomic rename; keeps one previous version. Spawns with
-  `--config --project --rules --workspace --activity-log --tool-list full`, stdio inherited, logs on stderr only.
+  `--config --project --rules --workspace --activity-log --tool-list full [--read-only]`, stdio inherited, logs on stderr only.
   Registry/XPPConfig reading reuses `core/src/environment/discovery.ts` from the submodule (bundled from source).
 - Agent generator `scripts/gen-agents.js` (`--check` in CI): 25 `agents/<id>.md` (read-only personas get
   `disallowedTools` for Write/Edit/NotebookEdit/Bash/PowerShell and the server's write tools, so ERP MCP and other read
   tools stay usable), skill `fno-agents` (routing) and skill `xpp` (rules + guide topic index parsed from the core prompt).
 - `bin/fno-studio`: `status [--json]`, `config`, `project`.
-- Checks: unit tests, `claude plugin validate`, `scripts/e2e.js` (download, initialize, 47 full tools, 19 read-only
-  calls), `scripts/security-probes.js` (upstream probes through the launcher).
+- Checks: unit tests, `claude plugin validate`, `scripts/e2e.js` (download, initialize, read-only: 37 tools and a refused
+  change call, `--allow-changes`: 47; `--folders [--no-xref] [--desktop]`; 19 read-only calls), `scripts/security-probes.js`
+  (upstream probes through the launcher, changes allowed).
 Remaining for the exit:
 - Manual session: `claude --plugin-dir ./plugins/fno-studio`, `/mcp` shows the server, agents load, confirm the
   `mcp__plugin_fno-studio_fno-studio__*` names and that MCP instructions reach the model.
-- `claude plugin validate --strict` with a current Claude Code (the local CLI 2.1.139 has no `--strict`; CI runs it).
+- `claude plugin validate --strict` with a current Claude Code: passes with 2.1.346 (warnings: no icon; `bin/` makes
+  claude.ai refuse the plugin, see doc 08).
+
+## Desktop track (parallel to Phases 3–7) — doc 08
+- **D1 Server read-only mode** — BUILT upstream (xpp-vscode branch `ws/readonly`, needs a release after 0.23.1):
+  `--read-only` = `IChangePolicy` composed in `Program.Run`; tools with trait `Changes` (create/update/delete object,
+  apply form pattern, create label, add/remove project items, build, package, set report design) are not listed and
+  refused; bridge actions with a write kind or registered with `AddChange` (labels, project items, models, build,
+  package, sync, checkpoint revert, import) are refused; the instructions get a READ-ONLY line. Best practice,
+  conformance check (its fix mode is refused), select project, diff and export stay available.
+- **D2 Launcher** — BUILT: folders mode (`packagesFolder` + optional `customFolder`, `xrefServer`/`xrefDatabase`; own
+  configuration in `%LOCALAPPDATA%\fno-studio\configs`), order config → folders → `XPP_CONFIG` → registry → local AOS
+  → error naming both ways; `allowChanges` (default false) → `--read-only`; a pinned server ≤ 0.23.1 is refused in
+  read-only mode; Claude Desktop host mode (`FNO_STUDIO_HOST`): no project search, workspace only from a project setting.
+  Without a cross-reference database the server starts and where-used says it is unavailable (verified).
+- **D3 Desktop packaging** — BUILT: `desktop/manifest.json` (.mcpb 0.3, node, win32, settings), `npm run desktop`
+  (official `mcpb` CLI validate + pack, unsigned) → `dist/fno-studio-<ver>.mcpb`, `dist/skills/xpp.zip`; CI packs it.
+- **D4 Release** — open: bump `server-manifest.json` to the first xpp-vscode release with `--read-only` (until then the
+  default read-only start refuses the 0.23.1 server); attach the `.mcpb` and `xpp.zip` to this repo's releases.
+- **D5 Try in Claude Desktop** — open: install the `.mcpb`, folders settings, read-only answers, Allow changes; how unset
+  settings are substituted; tool list size (full vs compact).
+- **D6 Personas on Desktop** — open: MCP prompts from the server (25 personas) and/or a Cowork plugin zip (skills +
+  agents, no `bin/`); see doc 08.
 
 ## Phase 3 — Shared core + auth (3–4 days; core extraction DONE in xpp-vscode)
 - DONE upstream: `@fno-studio/core` (see above), host interfaces `TokenProvider`, `Log`, `Progress`,
