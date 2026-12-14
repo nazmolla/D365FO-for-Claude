@@ -34,6 +34,9 @@ const viaSettings = process.argv.includes('--settings');
 const ChangeTools = ['xpp_create_object', 'xpp_update_object', 'xpp_delete_object', 'xpp_apply_form_pattern', 'xpp_create_label',
     'xpp_add_to_project', 'xpp_remove_from_project', 'xpp_build', 'xpp_package', 'xpp_set_report_design'];
 const ExpectedTools = allowChanges ? 47 : 47 - ChangeTools.length;
+// The plugin's own tools the launcher adds (src/launcher/studio); the ones that change something only with changes allowed.
+const studioTools = require(path.join(__dirname, '..', 'plugins', 'fno-studio', 'launcher', 'launcher.js')).studio.studioTools();
+const ExpectedStudio = studioTools.filter((/** @type {any} */ t) => allowChanges || !t.changes).length;
 const InitTimeoutMs = 600_000;
 const CallTimeoutMs = 120_000;
 
@@ -70,6 +73,21 @@ const calls = [
     ['xpp_list_project_items', {}, 'XvsDemoPostService'],
     ['xpp_validate_object', { objectType: 'AxClass', objectName: 'XvsDemoPostService' }, 'Platform validators: no errors'],
     ['xpp_get_object_type_schema', { objectType: 'AxEnum' }, 'EnumValues'],
+    // The plugin's studio tools (read-only), answered by the launcher over the same server.
+    ['xpp_element_tree', { objectType: 'AxTable', objectName: 'CustGroup', depth: 2 }, 'Fields/'],
+    ['xpp_element_tree', { objectType: 'AxTable', objectName: 'CustGroup', view: 'properties' }, 'Name = '],
+    ['xpp_element_tree', { objectType: 'AxClass', objectName: 'XvsDemoPostService', view: 'method', path: ['Methods', 'process'] }, 'process'],
+    ['xpp_relations', { view: 'relations', tables: ['CustGroup'] }, 'CustGroup'],
+    ['xpp_compare_elements', { objectType: 'AxEnum', leftName: 'SalesStatus', rightName: 'PurchStatus', mode: 'metadata' }, '+++ PurchStatus'],
+    ['xpp_model_dependencies', { modelName: 'testcust' }, 'References'],
+    ['xpp_label_report', { labelFile: 'XvsDemoLabels', report: 'languages' }, 'XvsDemoLabels'],
+    ['xpp_preview_form', { formName: 'XvsDemoGroup', png: false }, 'XvsDemoGroup.html'],
+    ['xpp_checkpoint', { action: 'list' }, 'heckpoint'],
+    ['xpp_relations', { view: 'hierarchy', objectType: 'AxClass', objectName: 'SalesFormLetter' }, noXref ? 'cross-reference' : 'SalesFormLetter_Invoice'],
+    ['xpp_telemetry_queries', { formName: 'CustTable' }, 'pageViews'],
+    ['xpp_app_url', { objectType: 'AxTable', objectName: 'CustGroup', baseUrl: 'https://xvsdemo.operations.dynamics.com' }, 'mi=SysTableBrowser&tableName=CustGroup'],
+    // Checkpoints in the agent's server need F&O Studio's server after 0.23.2 (a locally built one with --server).
+    ['xpp_checkpoint', { action: 'show', id: 'xvs-e2e-none' }, serverExe ? 'The checkpoint is empty' : 'Not available in this process'],
 ];
 
 /** @type {NodeJS.ProcessEnv} */
@@ -194,8 +212,10 @@ const report = (ok, line) => {
         const definitions = new Map(JSON.parse(fs.readFileSync(path.join(root, 'upstream', 'xpp-vscode', 'server', 'Resources', 'Tools.json'), 'utf8'))
             .tools.map((/** @type {any} */ x) => [x.name, JSON.stringify(x.inputSchema)]));
         const full = tools.filter((/** @type {any} */ x) => definitions.get(x.name) === JSON.stringify(x.inputSchema));
-        report(tools.length === ExpectedTools && full.length === tools.length,
-            `tools/list: ${tools.length} tools (expected ${ExpectedTools}), ${full.length} with full schemas, ${JSON.stringify(list.result).length} bytes (${Date.now() - t} ms)`);
+        const studioNames = new Set(studioTools.map((/** @type {any} */ x) => x.name));
+        const listedStudio = tools.filter((/** @type {any} */ x) => studioNames.has(x.name)).length;
+        report(tools.length - listedStudio === ExpectedTools && full.length === ExpectedTools && listedStudio === ExpectedStudio,
+            `tools/list: ${tools.length - listedStudio} server tools (expected ${ExpectedTools}), ${full.length} with full schemas, ${listedStudio} studio tools (expected ${ExpectedStudio}), ${JSON.stringify(list.result).length} bytes (${Date.now() - t} ms)`);
         const listedChanges = ChangeTools.filter(n => tools.some((/** @type {any} */ x) => x.name === n));
         report(allowChanges ? listedChanges.length === ChangeTools.length : listedChanges.length === 0,
             `change tools listed: ${listedChanges.length ? listedChanges.join(', ') : 'none'}`);
@@ -204,6 +224,9 @@ const report = (ok, line) => {
             const res = await request('tools/call', { name: 'xpp_create_label', arguments: { labelFileId: 'XvsDemoLabels', labelId: 'XvsE2eReadOnlyProbe', text: 'probe' } }, CallTimeoutMs);
             const text = String(res.result?.content?.[0]?.text ?? res.error?.message ?? '');
             report(res.result?.isError === true && /runs read-only/.test(text), `change call refused: ${text.slice(0, 90)}`);
+            const studio = await request('tools/call', { name: 'xpp_scaffold', arguments: { kind: 'feature', name: 'XvsE2eProbeFeature', caption: 'x', summary: 'x' } }, CallTimeoutMs);
+            const studioText = String(studio.result?.content?.[0]?.text ?? '');
+            report(studio.result?.isError === true && /read-only/.test(studioText), `studio change call refused: ${studioText.slice(0, 90)}`);
         }
 
         for (const [name, args, expect] of calls) {
@@ -214,7 +237,7 @@ const report = (ok, line) => {
                 const res = await request('tools/call', { name, arguments: args }, CallTimeoutMs);
                 text = res.error ? `RPC ERROR ${res.error.message}` : String(res.result?.content?.[0]?.text ?? '');
                 // Without the cross-reference database where-used answers with an error that says so.
-                const expectError = noXref && name === 'xpp_find_references';
+                const expectError = noXref && (name === 'xpp_find_references' || name === 'xpp_relations' && /** @type {any} */ (args).view === 'hierarchy') || name === 'xpp_checkpoint' && !serverExe && /** @type {any} */ (args).action === 'show';
                 ok = !res.error && !!res.result?.isError === expectError && text.includes(expect);
             } catch (err) {
                 text = String(/** @type {Error} */ (err).message);
