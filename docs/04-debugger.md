@@ -31,7 +31,8 @@ From [debug.ts](../upstream/xpp-vscode/src/debug.ts):
    would not start. Unverified for the DebuggerProxy path: the spike below decides it.
 2. **Licence**: vsdbg's licence limits use to Visual Studio / VS Code family products. A Claude-driven client
    outside VS Code is outside that licence, even if (1) can be worked around. Get a clear answer before shipping
-   (decision D4); do not reverse-engineer or bypass the handshake.
+   (decision D4); do not reverse-engineer or bypass the handshake. This makes option A doubtful: the spike must
+   decide both the technical and the licence question, and option B stays the default without a written "yes".
 3. **Local AOS**: no open-source DAP engine for .NET Framework (netcoredbg is .NET Core only). A custom ICorDebug
    engine is possible but large, for an environment type being retired. Not planned.
 

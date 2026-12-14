@@ -5,7 +5,7 @@
 | Phase | Scope | Plans | Estimate | Exit criteria |
 |---|---|---|---|---|
 | 0 | Debugger spike | 04 | 1 day | `spike-results.md`: handshake yes/no, breakpoint bound/hit; option A or B chosen |
-| 1 | Plugin MVP: launcher + existing 38 tools, system prompt skill, agents generator target | 02, 05 | 1 week | Smoke test (16 calls) and security probes PASS through the launcher; agents load; validate --strict clean |
+| 1 | Plugin MVP: launcher + existing 47 tools, `xpp` skill (rules + guide topics), agents generator target | 02, 05 | 1 week | Smoke test (16 calls) and security probes PASS through the launcher; agents load; validate --strict clean |
 | 2 | Shared core extraction + auth without VS Code | 03 | 1–1.5 weeks | Extension golden master / smoke suites unchanged; token from own client ID and from az CLI |
 | 3 | `fno-cloud`: deploy, sync, tests, environment status, data (opt-in) | 03 | 1–1.5 weeks | Live run on the test UDE: deploy `testcust`, sync, SysTest, 5 rows read; long operations via status polling |
 | 4 | Debugger tools (option A or B) + safety + monitor | 04 | 2–3 weeks | Live: breakpoint in testcust and in standard (PurchTable `init`), triggered by SysTest, inspect, step, stop; idle auto-detach works |

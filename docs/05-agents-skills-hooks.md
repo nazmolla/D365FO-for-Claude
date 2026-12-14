@@ -1,53 +1,54 @@
 # 05 Agents, skills, hooks, monitors
 
-## Agents (24 personas)
+## Agents (25 personas)
 
-Single source stays [agent-definitions.js](../upstream/xpp-vscode/scripts/agent-definitions.js). Extend
-[build-agents.js](../upstream/xpp-vscode/scripts/build-agents.js) with a second target:
+Single source stays [agent-definitions.js](../upstream/xpp-vscode/scripts/agent-definitions.js). The Claude target is
+this repo's `scripts/gen-agents.js` (built in Phase 2; upstream's `build-agents.js` is unchanged), pinned by the
+submodule tag:
 
 ```
-node scripts/build-agents.js                    # VS Code (today): agents/*.agent.md, package.json contributions
-node scripts/build-agents.js --target claude    # plugin: <plugin>/agents/<id>.md, <plugin>/skills/fno-agents/SKILL.md
-node scripts/build-agents.js --check            # checks both targets
+node scripts/gen-agents.js            # plugins/fno-studio/agents/<id>.md, skills/fno-agents, skills/xpp
+node scripts/gen-agents.js --check    # CI: fails when a generated file is missing or out of date
 ```
 
-Claude subagent file per agent:
+Claude subagent file per agent (agents are invoked as `fno-studio:<id>`):
 
 ```markdown
 ---
 name: developer
-description: <a.description> Use for <a.hint>.
-tools: <list built from the agent's read-only flag, see below>
+description: "<a.description> Give it: <a.hint>."
 model: inherit
+disallowedTools: <read-only agents only, see below>
 ---
-<a.body>
+<a.body, VS Code tool names mapped>
 
 ## Rules
 <Rules[r] for each rule>
 
+## Not available yet          (only when the text needs a fno-cloud tool)
 ## Next steps
-<handoffs as "suggest @agent-fno-studio:<id>">
+<handoffs as "suggest the **<name>** agent (`fno-studio:<id>`)">
 ```
 
-Differences to handle in the generator:
+How the generator handles the differences:
 
 | VS Code agent feature | Claude equivalent |
 |---|---|
-| `handoffs:` buttons | Text: "when done, suggest `@agent-fno-studio:<id>`" (Claude subagents cannot hand off directly) |
+| `handoffs:` buttons | Text in Next steps (subagents cannot hand off directly) |
 | `argument-hint` | Folded into `description` |
-| Tool names (`xppOpenElement`, `xppRunTests`, `xppQueryData`, VS Code built-ins) | MCP names `mcp__plugin_fno-studio_fno-studio__xpp_*` and `mcp__plugin_fno-studio_fno-cloud__xpp_*`; drop `xpp_open_element` and mentions of panels/views in bodies via a per-target text filter |
-| `readOnly` agents (reviewer, archaeologist, explainers…) | `tools:` limited to read tools (no `xpp_create_*`, `xpp_update_object`, `xpp_delete_object`, `xpp_deploy`, `xpp_db_sync`, Write/Edit/Bash) |
+| VS Code tools `xppDeploy`, `xppRunTests`, `xppQueryData`, `xppReconcileData` | `xpp_deploy`, `xpp_run_tests`, `xpp_query_data`, `xpp_reconcile_data` (fno-cloud, Phase 4) plus a "Not available yet" note until then; sentences with `xppOpenElement` are dropped; any other `xppXxx` name fails the generator |
+| `readOnly` agents (reviewer, archaeologist, explainers…) | `disallowedTools`: Write, Edit, NotebookEdit, Bash, PowerShell and the server's write tools (`mcp__plugin_fno-studio_fno-studio__xpp_create_object`, update, delete, apply form pattern, create label, add/remove project items, build, package, set report design). A deny list instead of a `tools:` allow list keeps the ERP MCP server's and future read tools usable. Every server tool must be classified read or write in the generator, so a new upstream tool fails `--check` until it is |
 | Routing instructions (`fno-agents.instructions.md`) | Skill `fno-studio:fno-agents` (Claude Code does not load a plugin `CLAUDE.md`) |
 | "Live environment via the Dynamics 365 ERP MCP server" rule | Same text; README tells users to add Microsoft's ERP MCP server to Claude Code (not bundled) |
 
 Body text that refers to VS Code UI ("open the designer", "Application Explorer") needs a neutral wording or a
-`{vscode: …, claude: …}` variant in `agent-definitions.js`. Keep the variants few.
+`{vscode: …, claude: …}` variant in `agent-definitions.js`. None is needed in v0.23.1.
 
 ## Skills
 
 | Skill | Content | Source |
 |---|---|---|
-| `fno-studio:xpp` | X++ / D365FO system prompt | [XppCopilotSystemPrompt.txt](../upstream/xpp-vscode/server/Resources/XppCopilotSystemPrompt.txt) (also sent as MCP instructions) |
+| `fno-studio:xpp` | Rules (tools first, never metadata XML, JSON only, narrow queries, safety) + the guide topic index; points to `xpp_get_guide` | Generated from the topic index of [XppCopilotSystemPrompt.txt](../upstream/xpp-vscode/server/Resources/XppCopilotSystemPrompt.txt) (the full core prompt is the MCP instructions) |
 | `fno-studio:fno-agents` | Which agent fits, change rules | generated (above) |
 | `fno-studio:build-deploy-test` | Build → package → deploy → sync → run tests loop, stale-deploy rule | new, from 03 |
 | `fno-studio:debug` | Debug workflow: pick breakpoints, trigger via SysTest/ERP MCP, wait/inspect/step, always stop; frozen-environment warning | new, from 04 |
