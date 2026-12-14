@@ -42,7 +42,9 @@ const bundles = [
     {
         manifestFile: path.join(__dirname, 'manifest.json'),
         files: [['launcher', 'launcher.js']],
-        tools: definitions.filter((/** @type {any} */ t) => !ChangeTools.has(t.name)),
+        tools: [...definitions.filter((/** @type {any} */ t) => !ChangeTools.has(t.name)),
+            // The plugin's own tools the launcher adds (read-only ones; the change ones come with allowChanges).
+            ...require(path.join(plugin, 'launcher', 'launcher.js')).studio.studioTools().filter((/** @type {any} */ t) => !t.changes)],
     },
     {
         manifestFile: path.join(__dirname, 'fno-cloud', 'manifest.json'),

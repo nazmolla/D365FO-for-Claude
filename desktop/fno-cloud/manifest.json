@@ -113,6 +113,10 @@
     {
       "name": "fno_operation_status",
       "description": "Status of a long fno-cloud operation (deploy, database sync, test run, environment setup) by the operationId another tool returned: waits until it ends or waitSeconds pass (at most 60), then return..."
+    },
+    {
+      "name": "xpp_application_versions",
+      "description": "Clean Up Old Application Versions: list the application versions under %LOCALAPPDATA%\\Microsoft\\Dynamics365 (metadata, cross-reference backups, tools of each version) with their size and the config..."
     }
   ],
   "tools_generated": true
