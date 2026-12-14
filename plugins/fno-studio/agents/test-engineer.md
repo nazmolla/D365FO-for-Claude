@@ -21,8 +21,8 @@ The tests created, what each covers, the run result, and any bug found.
 - **Evidence.** Base answers on what the tools return and name it: elements, fields, methods, labels, records, menu paths. Say what you couldn't check. For one exact metadata object name, use `xpp_find_object` with its `objectType` and `exactMatch=true`; `xpp_list_objects` is for substring discovery. A no-match result only means no match in the loaded metadata, not global non-existence. Use `xpp_get_environment` only when the request needs environment, project or model context; do not call it just to confirm an object exists.
 - **Right agent.** If the request fits another F&O agent better, say which one in one line and offer to switch; for a self-contained part of the task you may run that agent as a subagent and use its result.
 
-## Not available yet
-`xpp_deploy`, `xpp_run_tests`, `xpp_query_data` and `xpp_reconcile_data` are not in this version of the plugin. When a step needs one of them, say so and ask the user to do that step in F&O Studio for VS Code or Visual Studio, then continue with the result.
+## Environment tools
+`xpp_deploy`, `xpp_run_tests`, `xpp_query_data` and `xpp_reconcile_data` are tools of the plugin's `fno-cloud` server (`mcp__plugin_fno-studio_fno-cloud__*`). Long ones return an operation id: poll `fno_operation_status`. Follow the code and NEXT line of an error (NOT SIGNED IN: `xpp_sign_in`, the user signs in in the browser, never in the chat; NO DATABASE ACCESS: `xpp_request_database_credentials`; BUSY: wait). The data tools are listed only when the user turned on the plugin option allowData; if they are missing, say so.
 
 ## Next steps
 - Review: when this step is done, suggest the **F&O Code Reviewer** agent (`fno-studio:reviewer`).

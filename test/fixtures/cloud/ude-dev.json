@@ -1,0 +1,10 @@
+[
+  {
+    "request": { "method": "POST", "url": "^https://contoso\\.crm\\.dynamics\\.com/api/data/v9\\.2/RetrieveFinanceAndOperationsIntegrationDetails$" },
+    "response": { "status": 200, "headers": { "Content-Type": "application/json" }, "body": { "TenantId": "11111111-2222-3333-4444-555555555555", "Url": "https://contoso.operations.dynamics.com" } }
+  },
+  {
+    "request": { "method": "POST", "url": "/api/data/v9\\.2/msprov_getfinopsapplicationdetails$" },
+    "response": { "status": 200, "headers": { "Content-Type": "application/json" }, "body": { "applicationdeploymenttype": "OnlineDev", "applicationversion": "10.0.2790.108", "platformversion": "7.0.7996.141" } }
+  }
+]

@@ -1,7 +1,7 @@
 {
   "name": "fno-studio",
   "version": "0.1.0",
-  "description": "Dynamics 365 Finance & Operations for functional consultants and developers: explain standard processes, security and licenses, data questions, tests and reconciliations from the application's metadata. Read-only by default. No Visual Studio or VS Code needed.",
+  "description": "Dynamics 365 Finance & Operations for functional consultants and developers: explain standard processes, security and licenses, data questions, tests and reconciliations from the application's metadata. Read-only by default; deploy, tests and environment setup with the cloud tools. No Visual Studio or VS Code needed.",
   "author": {
     "name": "Mohamed Nazmi",
     "url": "https://github.com/nazmolla"
@@ -38,7 +38,7 @@
     "config": {
       "type": "string",
       "title": "D365FO configuration",
-      "description": "XPPConfig file (path or file name) or configuration name. Empty: the folders above, else XPP_CONFIG, else the active configuration (registry CurrentMetadataConfig).",
+      "description": "XPPConfig file (path or file name) or configuration name. Empty: the folders above, else the environment connected with the cloud tools (xpp_connect_environment / xpp_select_environment), else XPP_CONFIG, else Visual Studio's active configuration (registry CurrentMetadataConfig).",
       "default": ""
     },
     "project": {
@@ -57,6 +57,24 @@
       "type": "boolean",
       "title": "Allow changes",
       "description": "Off (default): read-only, Claude reads and explains but creates, changes, deletes, builds and packages nothing. On: the change tools are available (custom models only, with your permission).",
+      "default": false
+    },
+    "clientId": {
+      "type": "string",
+      "title": "Sign-in app (client) ID",
+      "description": "Microsoft Entra application (client) ID of a public client app registration (redirect URI http://localhost, delegated permission Dynamics CRM user_impersonation) for the browser sign-in of the cloud tools. Empty: only an Azure CLI sign-in you made yourself is used. See the README, \"Sign-in\".",
+      "default": ""
+    },
+    "tenant": {
+      "type": "string",
+      "title": "Tenant",
+      "description": "Microsoft Entra tenant ID or domain (contoso.onmicrosoft.com) to sign in to. Empty: any work or school account (organizations).",
+      "default": ""
+    },
+    "allowData": {
+      "type": "boolean",
+      "title": "Allow business data (read-only SQL)",
+      "description": "Lists the data tools: just-in-time database credentials (Reader), read-only SELECT queries and BI reconciliation against the environment's business database. Off by default. Unified developer environments only, never production.",
       "default": false
     }
   }

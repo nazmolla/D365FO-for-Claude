@@ -15,7 +15,7 @@ the way Microsoft's development tools read it. No Visual Studio or VS Code neede
 - **Data questions**: where a field's data comes from, which code writes it, table relations and data entities, data
   dictionaries, Fabric Link and BI planning.
 - **Tests and reconciliations**: test scenarios from the standard's logic; reconciliations and data tests with the
-  coming cloud tools (deploy, database sync, SysTest, data, reconcile: the fno-cloud server, in development).
+  cloud tools (deploy, database sync, SysTest, data, reconcile: the fno-cloud server).
 - **Developers** (with **Allow changes** on): create and change elements in custom models, labels, projects, build,
   best practice, packages. Developers who want designers keep F&O Studio for VS Code.
 
@@ -25,8 +25,10 @@ it; F&O Studio answers from the metadata, the ERP MCP server from the live appli
 ## Install
 
 **Claude Desktop** (chat and Cowork on Windows): download `fno-studio-<version>.mcpb` from the releases and open it
-(or Settings > Extensions > Install extension), then fill in the settings. Optionally upload `skills/xpp.zip` under
-Customize > Skills. Claude Desktop ships its own Node.js; nothing else to install.
+(or Settings > Extensions > Install extension), then fill in the settings. To work with an environment (connect, deploy,
+tests, data), also install `fno-cloud-<version>.mcpb` (an extension holds one MCP server, so the cloud tools are a second
+extension); with only metadata folders you don't need it. Optionally upload `skills/xpp.zip` under Customize > Skills.
+Claude Desktop ships its own Node.js; nothing else to install.
 
 **Claude Code** (Claude Code 2.1.275 or later):
 
@@ -40,17 +42,20 @@ does not provide it; an npm install of Claude Code already has it).
 
 ## Two ways to start
 
-1. **Connect to your environment**: the F&O Studio setup tool (coming with the fno-cloud server) downloads the metadata
-   of a unified developer environment and registers it, as F&O Studio for VS Code and Visual Studio already do. A
-   configuration they registered is picked up as is (registry `CurrentMetadataConfig`, or the local AOS of a
-   cloud-hosted/VHD environment).
+1. **Connect to your environment**: the fno-cloud tool `xpp_connect_environment` downloads the metadata of a unified
+   developer environment and sets it up as the plugin's active environment (`xpp_select_environment` picks one already
+   on this machine), as F&O Studio for VS Code and Visual Studio do; it leaves Visual Studio's active configuration alone
+   unless asked. A configuration Visual Studio or VS Code registered is picked up as is (registry `CurrentMetadataConfig`,
+   or the local AOS of a cloud-hosted/VHD environment).
 2. **Give the folders**: set **PackagesLocalDirectory** (required), and optionally your **custom metadata folder** and the
    **cross-reference database** (server and name). F&O Studio writes its own configuration under
    `%LOCALAPPDATA%\fno-studio\configs` and never touches the registry or Microsoft's XPPConfig folder. Without the
    cross-reference database everything works except where-used answers, which say so.
 
 An XPPConfig file or configuration name (option `config` or `XPP_CONFIG`) also works. Order: `config` option, folders,
-`XPP_CONFIG`, registry, local AOS; with none of them the server explains both ways.
+the plugin's active environment (`xpp_connect_environment` / `xpp_select_environment`), `XPP_CONFIG`, registry, local
+AOS; with none of them the server explains both ways. With only folders (folders-only mode) the fno-cloud environment
+tools answer NOT AVAILABLE: there is no environment behind them.
 
 ## Read-only by default
 
@@ -65,9 +70,11 @@ only, with your permission, never in production.
 docs/                     design docs 01-08 and the implementation plan
 upstream/xpp-vscode/      git submodule: F&O Studio (core, server tools, agent definitions)
 .claude-plugin/           marketplace "fno-studio"
-plugins/fno-studio/       the Claude Code plugin: manifest, .mcp.json, launcher bundle, agents, skills, bin/fno-studio
-desktop/                  Claude Desktop: manifest.json (.mcpb), skills/xpp (generated), build.js
+plugins/fno-studio/       the Claude Code plugin: manifest, .mcp.json, launcher and fno-cloud bundles, agents, skills, bin/fno-studio
+desktop/                  Claude Desktop: manifest.json (fno-studio .mcpb), fno-cloud/manifest.json (fno-cloud .mcpb), skills/xpp (generated), build.js
+src/shared/               what the launcher and fno-cloud share (folders-only mode, host)
 src/launcher/             launcher sources (bundled into plugins/fno-studio/launcher/launcher.js)
+src/cloud/                fno-cloud sources (bundled into plugins/fno-studio/cloud/cloud.js)
 scripts/                  build, gen-agents, e2e, security-probes, check-docs
 test/                     unit tests
 ```
@@ -83,19 +90,52 @@ project (option `project`, `XPP_PROJECT`, or the first `*.rnrproj` in the folder
 (`.xpp/agent-rules.md`), downloads the pinned F&O Studio server release on first use (SHA-256 checked) into
 `%LOCALAPPDATA%\fno-studio\server`, and starts it. `fno-studio status` shows what it resolved and the mode.
 
+## Environment tools (fno-cloud)
+
+The second MCP server, `fno-cloud` (`node cloud/cloud.js`), works on the environment, not the metadata:
+`xpp_sign_in`, `xpp_sign_out`, `xpp_environments`, `xpp_select_environment`, `xpp_environment_status`,
+`xpp_connect_environment` (sets this machine up for a unified developer environment: metadata download, cross-reference
+restore, configuration), `xpp_deploy`, `xpp_run_tests`, `fno_operation_status`, and, only with the plugin option
+`allowData`, `xpp_request_database_credentials`, `xpp_query_data` (read-only SELECT) and `xpp_reconcile_data`. Long
+operations return an operation id that `fno_operation_status` polls. Deploy, sync, tests and database credentials run only
+on unified developer environments (OnlineDev), never production. Details: [docs/03](docs/03-cloud-layer.md).
+
+The environment the plugin connects is kept in `%LOCALAPPDATA%\fno-studio\configs` and does not change Visual Studio's
+active configuration (registry `CurrentMetadataConfig`) unless `xpp_connect_environment` is told to
+(`makeVisualStudioActive`).
+
+## Sign-in
+
+You sign in **only in the browser**: `xpp_sign_in` opens Microsoft's sign-in page (authorization code with PKCE, loopback
+redirect `http://localhost`, MSAL Node); afterwards tokens refresh silently from a cache protected with Windows DPAPI in
+`%LOCALAPPDATA%\fno-studio\auth`. The plugin never asks for a password, code or token, never uses device code or
+username/password, and never runs `az login`. Without a client ID it uses an Azure CLI sign-in you made yourself
+(`az account show` must succeed).
+
+The browser sign-in needs a Microsoft Entra **app registration** (plugin options `clientId` and `tenant`):
+
+1. Entra admin center > App registrations > New registration: any name, accounts in this organizational directory.
+2. Authentication > Add a platform > Mobile and desktop applications: redirect URI `http://localhost`. Allow public client flows: Yes.
+3. API permissions > Add > Dynamics CRM > Delegated > `user_impersonation` (grant admin consent if your tenant requires it).
+4. Put the Application (client) ID in the plugin option `clientId` and the tenant ID or domain in `tenant` (`/plugin` > fno-studio > configure).
+
+Whether the plugin should ship a publisher-registered multi-tenant client ID instead is an open decision (see
+[docs/03](docs/03-cloud-layer.md#sign-in-client-id-open-decision)).
+
 ## Development
 
 ```
-npm run build        # node scripts/build.js (launcher bundle) + node scripts/gen-agents.js (agents, skills)
-npm run check        # tsc, doc links, bundle, generated files and desktop/manifest.json up to date
-npm test             # unit tests
-npm run desktop      # dist/fno-studio-<ver>.mcpb and dist/skills/xpp.zip (official mcpb CLI; unsigned)
+npm run build        # node scripts/build.js (launcher and fno-cloud bundles) + node scripts/gen-agents.js (agents, skills)
+npm run check        # tsc, doc links, bundles, generated files and the desktop manifests up to date
+npm test             # unit tests (fno-cloud: fakes and recorded HTTP, no live environment)
+npm run desktop      # dist/fno-studio-<ver>.mcpb, dist/fno-cloud-<ver>.mcpb and dist/skills/xpp.zip (official mcpb CLI; unsigned)
 node scripts/e2e.js  # end to end through the launcher (needs a D365FO test configuration; see the script)
 node scripts/security-probes.js   # upstream security probes through the launcher
 ```
 
-Generated files (`plugins/fno-studio/launcher/launcher.js`, `agents/`, `skills/`, `desktop/skills/`) are committed:
-plugins install from git without a build step. Never edit them by hand.
+Generated files (`plugins/fno-studio/launcher/launcher.js`, `plugins/fno-studio/cloud/cloud.js`, `agents/`, `skills/`,
+`desktop/skills/`, the desktop manifests' tool lists) are committed: plugins install from git without a build step. Never
+edit them by hand.
 
 Clone with the submodule:
 

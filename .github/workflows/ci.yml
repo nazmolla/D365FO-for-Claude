@@ -20,9 +20,12 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # tsc, doc links, launcher bundle and generated agents/skills up to date
+      # tsc, doc links, launcher and fno-cloud bundles and generated agents/skills up to date
       - run: npm run check
+      # unit tests (launcher, fno-cloud with recorded HTTP and fakes; no live environment)
       - run: npm test
+      - name: fno-cloud security probes
+        run: node --test test/cloud-security.test.js
       - name: Validate plugin and marketplace
         run: |
           npx -y @anthropic-ai/claude-code plugin validate ./plugins/fno-studio --strict

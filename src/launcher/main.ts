@@ -7,12 +7,14 @@ import {
 } from './discovery';
 import { cacheRoot, cachedServer, ensureServer, loadManifest, ServerManifest } from './install';
 import { LauncherError, Log, stderrLog } from './log';
+import { isDesktopHost } from '../shared/mode';
 
 export * from './discovery';
 export * from './folders';
 export * from './install';
 export * from './zip';
 export { LauncherError } from './log';
+export { isDesktopHost, isFoldersOnly } from '../shared/mode';
 
 /** The plugin root: the launcher bundle lives in <plugin>/launcher. */
 const pluginRoot = () => path.resolve(__dirname, '..');
@@ -40,12 +42,18 @@ export function supportsReadOnly(version: string | undefined): boolean | undefin
 }
 
 export function discoveryOptions(env: NodeJS.ProcessEnv, cwd = process.cwd()): DiscoveryOptions {
-    const fnoStudio = env.LOCALAPPDATA ? path.join(env.LOCALAPPDATA, 'fno-studio') : undefined;
+    let fnoStudio: string | undefined;
+    try {
+        fnoStudio = cacheRoot(env);
+    } catch {
+        fnoStudio = undefined;
+    }
     return {
         env, cwd,
         localConfigFolder: fnoStudio && path.join(fnoStudio, 'config'),
         configsFolder: fnoStudio && path.join(fnoStudio, 'configs'),
-        desktop: /^claude-desktop$/i.test(env.FNO_STUDIO_HOST?.trim() ?? ''),
+        pluginStateFile: fnoStudio && path.join(fnoStudio, 'configs', 'environments.json'),
+        desktop: isDesktopHost(env),
     };
 }
 

@@ -1,0 +1,10 @@
+[
+  {
+    "request": { "method": "GET", "url": "/api/data/v9\\.2/msprov_getfinopsapplicationdetails\\(\\)$" },
+    "response": { "status": 200, "headers": { "Content-Type": "application/json" }, "body": { "applicationdeploymenttype": "OnlineProd", "finopsenvironmentstate": "Deployed", "applicationversion": "10.0.2790.108", "platformversion": "7.0.8199.70" } }
+  },
+  {
+    "request": { "method": "GET", "url": "/api/data/v9\\.2/msprov_operationhistories\\?" },
+    "response": { "status": 200, "headers": { "Content-Type": "application/json" }, "body": { "value": [] } }
+  }
+]

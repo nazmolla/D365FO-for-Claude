@@ -1,25 +1,29 @@
 # D365FO-for-Claude — Implementation plan
 
 Repo: https://github.com/nazmolla/D365FO-for-Claude. Source product: [xpp-vscode](../upstream/xpp-vscode) (submodule,
-pinned to **v0.23.1**). Approved. Based on design docs 01–07; decisions in [07](07-roadmap-risks.md#decisions). The plugin
+pinned to **v0.23.2**). Approved. Based on design docs 01–07; decisions in [07](07-roadmap-risks.md#decisions). The plugin
 and marketplace live in this separate repo (D5); the shared core lives in `xpp-vscode/core`, consumed through the
 submodule (D1).
 
-Status: Phase 0 **done**, Phase 2 **in progress** (MVP built: launcher, agents, skills, CLI; see below), Phase 3 core
-extraction done upstream, **Desktop track** D1–D3 built (see below).
+Status: Phase 0 **done**; Phases 2 (plugin MVP), 3 (sign-in) and 4 (`fno-cloud`) **done offline** (integrated
+2026-12-14, pinned to F&O Studio **v0.23.2**; all offline checks pass, see "Integration checks"); **pending: the
+supervised live test** ([checklist](03-cloud-layer.md#supervised-live-test-checklist)) and the manual Claude Code
+session. **Desktop track** D1–D4 built (two `.mcpb` bundles); D5 (try in Claude Desktop) and D6 open. Phase 3 core
+extraction done upstream.
 
 **Product direction** (decided 2026-12): the Claude product is completely independent of VS Code and the extension,
 targets **both Claude Desktop and Claude Code**, and is for **functional consultants first** (explain the standard,
 security and licenses, data questions, tests, reconciliations); developers keep F&O Studio for VS Code for designers.
 **Read-only by default** (server `--read-only`); the option **Allow changes** turns the change tools on. Two ways to
-start: connect via the setup tool (fno-cloud, coming) or give the folders (folders mode).
+start: connect an environment (fno-cloud `xpp_connect_environment`) or give the folders (folders mode).
 
-## What F&O Studio v0.23.1 brings (upstream facts the plan builds on)
+## What F&O Studio v0.23.2 brings (upstream facts the plan builds on)
 
 - **Server**: `XppVsCode.Server.exe`, stdio MCP, **47 tools**. Args: `--config <XPPConfig json> [--project <rnrproj>]
-  [--rules <file>] [--workspace <folder>]... [--activity-log] [--tool-list full|search]`. Default `search` lists compact
-  tools plus `xpp_get_tool_schema`; the plugin passes **`--tool-list full`** (Claude Code has its own tool search and
-  deferral). Never `--allow-data` for the MCP server.
+  [--rules <file>] [--workspace <folder>]... [--activity-log] [--tool-list full|search] [--read-only]`. Default `search`
+  lists compact tools plus `xpp_get_tool_schema`; the plugin passes **`--tool-list full`** (Claude Code has its own tool
+  search and deferral). `--read-only` (new in 0.23.2) leaves out and refuses the 10 change tools: 37 tools. Never
+  `--allow-data` for the MCP server.
 - **Instructions**: `initialize` carries a 6 KB **core prompt** ([XppCopilotSystemPrompt.txt](../upstream/xpp-vscode/server/Resources/XppCopilotSystemPrompt.txt))
   that lists the guide topics; the full guide is served by `xpp_get_guide(topic)`. Skills point to `xpp_get_guide`,
   they don't copy guide text.
@@ -28,9 +32,10 @@ start: connect via the setup tool (fno-cloud, coming) or give the folders (folde
 - **Agents**: **25 personas** in [agent-definitions.js](../upstream/xpp-vscode/scripts/agent-definitions.js).
 - **Core** (`@fno-studio/core`): Dataverse, deploy, DB sync, SysTest, JIT SQL credentials, data client and insights,
   reconcile, environment discovery (registry `CurrentMetadataConfig`, XPPConfig), configurations, environment status,
-  deployState (deployed vs built), UDE check and setup, local AOS.
+  deployState (deployed vs built), UDE check and setup (0.23.2: `UdeSetupOptions.activateInVisualStudio`, default
+  true; fno-cloud passes `makeVisualStudioActive`), local AOS.
 - **VS Code-only tools: 7** — open element, deploy, run tests, environment status, request DB credentials, query data,
-  reconcile data. Minus open element (UI only), these are the future **fno-cloud** tool list (Phase 4).
+  reconcile data. Minus open element (UI only), these are the **fno-cloud** tools (Phase 4).
 
 ## Repo layout
 
@@ -38,17 +43,21 @@ start: connect via the setup tool (fno-cloud, coming) or give the folders (folde
 D365FO-for-Claude/
 ├─ .claude-plugin/marketplace.json        marketplace "fno-studio" → plugins/fno-studio
 ├─ plugins/fno-studio/                    plugin root (what users install)
-│  ├─ .claude-plugin/plugin.json          userConfig: config, project, rules (clientId, allowData in later phases)
-│  ├─ .mcp.json                           fno-studio (launcher → .NET server); fno-cloud (Node) in Phase 4
+│  ├─ .claude-plugin/plugin.json          userConfig: folders, config, project, rules, allowChanges, clientId, tenant, allowData
+│  ├─ .mcp.json                           fno-studio (launcher → .NET server); fno-cloud (cloud/cloud.js)
 │  ├─ launcher/launcher.js                bundled launcher + CLI (committed; built from src/launcher)
 │  ├─ bin/fno-studio(.cmd)                CLI on Claude's PATH: status, config, project
 │  ├─ agents/ skills/                     generated by scripts/gen-agents.js
 │  ├─ server-manifest.json                server version + zip SHA-256 (binaries never in git)
-│  └─ cloud/ hooks/ monitors/             later phases
+│  ├─ cloud/cloud.js                      fno-cloud bundle (committed; built from src/cloud)
+│  └─ hooks/ monitors/                    later phases
+├─ desktop/                               Claude Desktop: manifest.json (fno-studio .mcpb), fno-cloud/manifest.json, skills, build.js
 ├─ src/launcher/                          TypeScript: discovery, download/verify/extract, spawn, CLI
+├─ src/cloud/                             TypeScript: fno-cloud (sign-in, environments, deploy, tests, data)
+├─ src/shared/                            what both share: folders-only mode, Desktop host
 ├─ upstream/xpp-vscode/                   git submodule pinned to a release tag (D1)
 ├─ scripts/                               build, gen-agents, e2e, security-probes wrapper, check-docs
-├─ docs/                                  design docs 01–07, this plan
+├─ docs/                                  design docs 01–08, this plan
 ├─ test/                                  unit tests (node --test)
 └─ .github/workflows/ci.yml
 ```
@@ -64,14 +73,17 @@ Docs moved, README, LICENSE, toolchain (Node 20+, TypeScript, esbuild, `node --t
   option A doubtful even if the handshake works. The spike must also settle the licence question; without a written
   "yes" option B is the default. No bypass/reverse-engineering of the vsdbg handshake.
 
-## Phase 2 — Plugin MVP (1 week) — docs 02, 05 — IN PROGRESS
+## Phase 2 — Plugin MVP (1 week) — docs 02, 05 — DONE offline (manual session pending)
 Built:
 - `plugin.json` (userConfig `config`, `project`, `rules`, folders mode `packagesFolder`, `customFolder`, `xrefServer`,
-  `xrefDatabase`, and `allowChanges`), `.mcp.json` (server `fno-studio` = `node
-  ${CLAUDE_PLUGIN_ROOT}/launcher/launcher.js serve`, options passed as env `FNO_STUDIO_CONFIG/PROJECT/RULES` from
-  `${user_config.*}`), `marketplace.json`.
-- Launcher (`src/launcher`, bundled with esbuild): configuration = plugin option → folders mode (D2) → `XPP_CONFIG` → registry
-  `CurrentMetadataConfig` → local AOS (cloud-hosted/VHD) → clear error listing the configurations; project = plugin
+  `xrefDatabase`, `allowChanges`, and for fno-cloud `clientId`, `tenant`, `allowData`), `.mcp.json` (server `fno-studio` = `node
+  ${CLAUDE_PLUGIN_ROOT}/launcher/launcher.js serve`, server `fno-cloud` = `node ${CLAUDE_PLUGIN_ROOT}/cloud/cloud.js`,
+  options passed as env `FNO_STUDIO_*` from `${user_config.*}`), `marketplace.json`.
+- Launcher (`src/launcher`, bundled with esbuild): configuration = plugin option `config` → folders mode (D2) → the
+  plugin's active environment (fno-cloud's `configs\environments.json`) → `XPP_CONFIG` → registry
+  `CurrentMetadataConfig` → local AOS (cloud-hosted/VHD) → clear error naming both ways to start and listing the
+  configurations. Folders-only (folders, no `config`) is one rule in [src/shared/mode.ts](../src/shared/mode.ts), used by
+  the launcher and fno-cloud (whose environment tools then answer NOT AVAILABLE). Project = plugin
   option → `XPP_PROJECT` → first `*.rnrproj` under `CLAUDE_PROJECT_DIR` (4 levels, skips hidden/bin/obj/node_modules);
   rules = plugin option → `.xpp/agent-rules.md`. Server = `XPP_SERVER_EXE` → cache
   `%LOCALAPPDATA%\fno-studio\server\<ver>` → download from the xpp-vscode release (HTTPS, no auth), SHA-256 against
@@ -92,46 +104,75 @@ Remaining for the exit:
   claude.ai refuse the plugin, see doc 08).
 
 ## Desktop track (parallel to Phases 3–7) — doc 08
-- **D1 Server read-only mode** — BUILT upstream (xpp-vscode branch `ws/readonly`, needs a release after 0.23.1):
+- **D1 Server read-only mode** — DONE upstream, released in xpp-vscode **v0.23.2** (pinned here):
   `--read-only` = `IChangePolicy` composed in `Program.Run`; tools with trait `Changes` (create/update/delete object,
   apply form pattern, create label, add/remove project items, build, package, set report design) are not listed and
   refused; bridge actions with a write kind or registered with `AddChange` (labels, project items, models, build,
   package, sync, checkpoint revert, import) are refused; the instructions get a READ-ONLY line. Best practice,
   conformance check (its fix mode is refused), select project, diff and export stay available.
 - **D2 Launcher** — BUILT: folders mode (`packagesFolder` + optional `customFolder`, `xrefServer`/`xrefDatabase`; own
-  configuration in `%LOCALAPPDATA%\fno-studio\configs`), order config → folders → `XPP_CONFIG` → registry → local AOS
-  → error naming both ways; `allowChanges` (default false) → `--read-only`; a pinned server ≤ 0.23.1 is refused in
-  read-only mode; Claude Desktop host mode (`FNO_STUDIO_HOST`): no project search, workspace only from a project setting.
+  configuration in `%LOCALAPPDATA%\fno-studio\configs`), order config → folders → plugin's active environment →
+  `XPP_CONFIG` → registry → local AOS → error naming both ways; `allowChanges` (default false) → `--read-only`; a server
+  ≤ 0.23.1 is refused in read-only mode; Claude Desktop host mode (`FNO_STUDIO_HOST`): no project search, workspace only from a project setting.
   Without a cross-reference database the server starts and where-used says it is unavailable (verified).
-- **D3 Desktop packaging** — BUILT: `desktop/manifest.json` (.mcpb 0.3, node, win32, settings), `npm run desktop`
-  (official `mcpb` CLI validate + pack, unsigned) → `dist/fno-studio-<ver>.mcpb`, `dist/skills/xpp.zip`; CI packs it.
-- **D4 Release** — open: bump `server-manifest.json` to the first xpp-vscode release with `--read-only` (until then the
-  default read-only start refuses the 0.23.1 server); attach the `.mcpb` and `xpp.zip` to this repo's releases.
-- **D5 Try in Claude Desktop** — open: install the `.mcpb`, folders settings, read-only answers, Allow changes; how unset
-  settings are substituted; tool list size (full vs compact).
+- **D3 Desktop packaging** — BUILT: an `.mcpb` holds exactly one server (manifest `server` is a single object), so the
+  plugin's two servers ship as **two bundles**: `desktop/manifest.json` → `dist/fno-studio-<ver>.mcpb` (launcher) and
+  `desktop/fno-cloud/manifest.json` → `dist/fno-cloud-<ver>.mcpb` (cloud.js; settings `clientId`, `tenant`, `allowData`
+  as in plugin.json, plus `config`, `project`, `packagesFolder`); both .mcpb 0.3, node, win32; `npm run desktop`
+  (official `mcpb` CLI validate + pack, unsigned) also writes `dist/skills/xpp.zip`; CI packs them. Both share
+  `%LOCALAPPDATA%\fno-studio`, so an environment fno-cloud connects is what fno-studio starts with.
+- **D4 Server pin** — DONE: `server-manifest.json` = 0.23.2 (first release with `--read-only`), e2e downloads and
+  verifies it. Open: attach the two `.mcpb` and `xpp.zip` to this repo's releases (Phase 7).
+- **D5 Try in Claude Desktop** — open: install both `.mcpb`, folders settings, read-only answers, Allow changes; how unset
+  settings are substituted; tool list size (full vs compact); fno-cloud NOT AVAILABLE with folders only.
 - **D6 Personas on Desktop** — open: MCP prompts from the server (25 personas) and/or a Cowork plugin zip (skills +
   agents, no `bin/`); see doc 08.
 
-## Phase 3 — Shared core + auth (3–4 days; core extraction DONE in xpp-vscode)
-- DONE upstream: `@fno-studio/core` (see above), host interfaces `TokenProvider`, `Log`, `Progress`,
-  `OperationOptions{signal}`, unit tests with recorded HTTP.
+## Phase 3 — Shared core + auth — DONE offline (live check pending)
+- DONE upstream: `@fno-studio/core`, host interfaces `TokenProvider`, `Log`, `Progress`, `OperationOptions{signal}`, unit tests with recorded HTTP.
 - Not extracted: debugger mapping in `src/debug.ts` → done in Phase 5 only if option A is chosen.
-- Here: consume core via the submodule (bundled into fno-cloud by esbuild from source, as the launcher already does).
-  Node `TokenProvider` — MSAL Node public client (userConfig.clientId) with DPAPI cache (`msal-node-extensions`),
-  fallback `az account get-access-token`. `fno-studio login`. No secrets in chat; sign-in only in the browser.
-- Data: core queries through `XppVsCode.Server.exe --allow-data`; fno-cloud starts its own private instance for
-  that only when allowData is on (the fno-studio MCP server instance never gets the flag).
-- Exit: tokens via both paths; `checkUdeConnection` succeeds against the test UDE from Node.
+- Built here ([src/cloud/auth.ts](../src/cloud/auth.ts)): core bundled from source into fno-cloud; `SignIn` = MSAL Node
+  interactive **browser** sign-in (PKCE, loopback) with userConfig `clientId`/`tenant`, silent refresh from a DPAPI-protected
+  cache (PowerShell `ProtectedData`; msal-node-extensions needs native modules a git-installed plugin can't carry),
+  fallback `az account get-access-token` only when `az account show` succeeds. Tools never open a browser; only
+  `xpp_sign_in` does. No device code, no username/password, no `az login`.
+- Client ID: **open decision** (user's own registration implemented; publisher multi-tenant registration D2; Microsoft
+  first-party IDs not appropriate): [doc 03](03-cloud-layer.md#sign-in-client-id-open-decision).
+- `fno-studio login` CLI: not built (`xpp_sign_in` covers it).
+- Exit (live, pending): browser sign-in and az fallback against the test tenant; `checkUdeConnection` from Node
+  (`xpp_connect_environment checkOnly=true`).
 
-## Phase 4 — fno-cloud MCP server (1–1.5 weeks) — doc 03
-- Tools = the VS Code-only tools minus open element: `xpp_environment_status`, `xpp_deploy` (with DB sync options),
-  `xpp_run_tests`, `xpp_request_db_credentials`, `xpp_query_data`, `xpp_reconcile_data`, plus `xpp_operation_status`
-  (start + poll ≤60 s, never block past MCP timeout). Data tools only listed when allowData (Reader JIT, SELECT-only,
-  row cap, non-production only).
-- Stale-deploy warning (deployState), bounded output, `operations.log` for monitors.
-- Agents: the generator's "Not available yet" note goes away; read-only agents also deny `xpp_deploy`.
-- Exit: live on test UDE — deploy `testcust`, module sync, one SysTest class, 5 rows of `CustGroup`;
-  security probes extended (data hidden when off, non-SELECT refused, prod refused).
+## Phase 4 — fno-cloud MCP server — DONE offline (live check pending) — doc 03
+- Tools: `xpp_sign_in`, `xpp_sign_out`, `xpp_environments`, `xpp_select_environment`, `xpp_environment_status`,
+  `xpp_connect_environment` (UDE setup; the plugin's own configuration in `%LOCALAPPDATA%\fno-studio\configs`; core's
+  `runUdeSetup` with `activateInVisualStudio: makeVisualStudioActive`, so Visual Studio's active configuration is left
+  alone unless asked), `xpp_deploy` (dbSync, syncOnly), `xpp_run_tests`, `fno_operation_status`
+  (start + poll ≤ 60 s); with `allowData`: `xpp_request_database_credentials` (Reader; Writer only when explicitly asked;
+  DPAPI per environment, never shown), `xpp_query_data`, `xpp_reconcile_data` through a private
+  `XppVsCode.Server.exe --allow-data`.
+- Stable error codes with NEXT hints; OnlineDev only for deploy/sync/tests/credentials; stale-deploy warning; bounded
+  output; `operations.log` for monitors. The launcher follows the plugin's active environment before `XPP_CONFIG` and
+  the registry (after `config` and folders); fno-cloud resolves with the same function. Folders-only: every environment
+  tool (status, deploy, tests, data, select, connect) answers NOT AVAILABLE.
+- Agents: "Not available yet" replaced by an "Environment tools" note; read-only agents also deny `xpp_deploy`,
+  `xpp_run_tests`, `xpp_connect_environment`, `xpp_select_environment`, `xpp_sign_out`.
+- Tests: [test/cloud.test.js](../test/cloud.test.js), [test/cloud-security.test.js](../test/cloud-security.test.js)
+  (fakes and recorded HTTP; CI).
+- Exit (live, pending): on the test UDE: deploy `testcust`, module sync, one SysTest class, 5 rows of `CustGroup` with data
+  on; [checklist](03-cloud-layer.md#supervised-live-test-checklist).
+
+## Integration checks (2026-12-14, ws/desktop + ws/cloud merged, v0.23.2) — offline, no sign-in, no environment calls
+- `npm run check`: tsc, doc links, both bundles, 25 agents + 3 skills, both desktop manifests up to date.
+- `npm test`: 41/41 (launcher, fno-cloud with fakes and recorded HTTP, fno-cloud security).
+- `claude plugin validate`: plugin and marketplace pass (local 2.1.139); `--strict` with 2.1.346 (scratch
+  `CLAUDE_CONFIG_DIR`): pass, one warning (no icon).
+- `npm run desktop`: `mcpb validate` + `pack` pass for `fno-studio-0.1.0.mcpb` and `fno-cloud-0.1.0.mcpb`.
+- `scripts/e2e.js` with an empty server cache (downloads and SHA-256-verifies the 0.23.2 zip), XvsDemo configuration:
+  default read-only 26/26 (37 tools, change call refused); `--allow-changes` 24/24 (47 tools); `--folders` 25/25
+  (folders from the XvsDemo configuration, own config under the cache's `configs`); `--folders --desktop` 25/25.
+- `scripts/security-probes.js` through the launcher: 48/48.
+- fno-cloud over stdio in folders-only mode: 9 tools; `xpp_environment_status`, `xpp_deploy`, `xpp_run_tests`,
+  `xpp_select_environment` answer NOT AVAILABLE.
 
 ## Phase 5 — Debugger tools (2–3 weeks) — doc 04
 - Option per Phase 1. A: DAP client in fno-cloud + mapping logic moved to core. B: loopback MCP endpoint in the

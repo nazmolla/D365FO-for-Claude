@@ -189,12 +189,14 @@ test('folders mode: missing or wrong folders and unsafe cross-reference names ar
     assert.equal(launcher.expandEnv('%NOT_SET_ANYWHERE%\\x', {}), '%NOT_SET_ANYWHERE%\\x');
 });
 
-test('config resolution: option "config", then folders, then XPP_CONFIG, then the registry; a hint names both ways', async () => {
+test('config resolution: option "config", then folders, then the plugin\'s active environment, then XPP_CONFIG, then the registry; a hint names both ways', async () => {
     const { files } = machine();
     const { pld, custom } = packagesFolder();
     const registry = async (/** @type {string} */ name) => name === 'CurrentMetadataConfig' ? files.other : undefined;
     const configsFolder = path.join(tmp, 'configs');
-    const o = (/** @type {object} */ env = {}) => opts(env, { readRegistry: registry, configsFolder });
+    const pluginStateFile = path.join(tmp, 'state', 'environments.json');
+    fs.rmSync(path.dirname(pluginStateFile), { recursive: true, force: true });
+    const o = (/** @type {object} */ env = {}) => opts(env, { readRegistry: registry, configsFolder, pluginStateFile });
 
     let r = await launcher.resolveConfig({ config: files.demoOld, packages: pld }, o({ XPP_CONFIG: files.demoNew }));
     assert.equal(r.configFile, files.demoOld);
@@ -205,12 +207,23 @@ test('config resolution: option "config", then folders, then XPP_CONFIG, then th
     assert.equal(r.applicationVersion, '10.0.9.1');
     r = await launcher.resolveConfig({}, o({ XPP_CONFIG: files.demoNew }));
     assert.equal(r.source, 'XPP_CONFIG');
+    // The environment fno-cloud made active wins over XPP_CONFIG and the registry, but not over the option or the folders.
+    write(pluginStateFile, JSON.stringify({ active: files.demoOld, environments: {} }));
+    r = await launcher.resolveConfig({}, o({ XPP_CONFIG: files.demoNew }));
+    assert.equal(r.configFile, files.demoOld);
+    assert.equal(r.source, launcher.PluginActiveSource);
+    r = await launcher.resolveConfig({ packages: pld }, o({ XPP_CONFIG: files.demoNew }));
+    assert.equal(r.source, 'folders (plugin options)');
+    write(pluginStateFile, JSON.stringify({ active: path.join(tmp, 'gone.json'), environments: {} }));
+    r = await launcher.resolveConfig({}, o({ XPP_CONFIG: files.demoNew }));
+    assert.equal(r.source, 'XPP_CONFIG', 'a missing active configuration is skipped');
+    fs.rmSync(pluginStateFile);
     r = await launcher.resolveConfig({}, o());
     assert.equal(r.source, 'registry CurrentMetadataConfig');
 
     await assert.rejects(launcher.resolveConfig({ customFolder: custom }, o()), /need the PackagesLocalDirectory option/);
     await assert.rejects(launcher.resolveConfig({}, opts({}, { configsFolder })), (/** @type {any} */ err) =>
-        /Two ways/.test(err.hint) && /setup tool/.test(err.hint) && /PackagesLocalDirectory/.test(err.hint));
+        /Two ways/.test(err.hint) && /xpp_connect_environment/.test(err.hint) && /PackagesLocalDirectory/.test(err.hint));
     // Never Microsoft's XPPConfig folder.
     assert.ok(!fs.readdirSync(path.join(process.env.LOCALAPPDATA ?? '', 'Microsoft', 'Dynamics365', 'XPPConfig')).some(f => f.startsWith('folders-')));
 });
@@ -228,6 +241,10 @@ test('Claude Desktop: no project search and no workspace unless a project is nam
     assert.equal(r.workspace, path.dirname(project));
     assert.equal(launcher.discoveryOptions({ FNO_STUDIO_HOST: 'claude-desktop', LOCALAPPDATA: 'C:\\L' }).desktop, true);
     assert.equal(launcher.discoveryOptions({ LOCALAPPDATA: 'C:\\L' }).configsFolder, path.join('C:\\L', 'fno-studio', 'configs'));
+    assert.equal(launcher.discoveryOptions({ LOCALAPPDATA: 'C:\\L' }).pluginStateFile, path.join('C:\\L', 'fno-studio', 'configs', 'environments.json'));
+    assert.equal(launcher.isFoldersOnly({ packages: 'C:\\PLD' }), true);
+    assert.equal(launcher.isFoldersOnly({ packages: 'C:\\PLD', config: 'x.json' }), false);
+    assert.equal(launcher.isFoldersOnly({ packages: '${user_config.packagesFolder}' }), false);
 });
 
 test('config: plugin option, then XPP_CONFIG, then the registry; names resolve to the newest version', async () => {

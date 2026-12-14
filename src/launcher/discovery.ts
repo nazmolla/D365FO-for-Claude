@@ -1,8 +1,9 @@
-import { Dirent, existsSync, readdirSync, statSync } from 'fs';
+import { Dirent, existsSync, readdirSync, readFileSync, statSync } from 'fs';
 import * as path from 'path';
 import {
     compareVersions, dynamics365Folder, listConfigurations, loadEnvironment, readConfig, readRegistryValue,
 } from '../../upstream/xpp-vscode/core/src/environment/discovery';
+import { clean, isFoldersOnly } from '../shared/mode';
 import { writeFoldersConfig } from './folders';
 import { LauncherError } from './log';
 
@@ -31,6 +32,8 @@ export interface DiscoveryOptions {
     configsFolder?: string;
     /** Claude Desktop: no project folder, so no *.rnrproj search and no workspace unless the options name a project. */
     desktop?: boolean;
+    /** fno-cloud's environments.json: its active environment (xpp_connect_environment / xpp_select_environment); unset = not looked for. */
+    pluginStateFile?: string;
 }
 
 export interface ResolvedConfig {
@@ -64,27 +67,27 @@ export function pluginOptions(env: NodeJS.ProcessEnv): PluginOptions {
     };
 }
 
-export function clean(value: string | undefined): string | undefined {
-    const text = (value ?? '').trim().replace(/^"(.*)"$/, '$1').trim();
-    return !text || /^\$\{[^}]*\}$/.test(text) ? undefined : text;
-}
+export { clean };
 
 /** The folder Claude Code works in: CLAUDE_PROJECT_DIR, else the working directory. */
 export function projectDirectory(options: DiscoveryOptions): string {
     return path.resolve(clean(options.env.CLAUDE_PROJECT_DIR) ?? options.cwd);
 }
 
+export const PluginActiveSource = 'plugin (xpp_connect_environment / xpp_select_environment)';
+
 export const xppConfigFolder = () => path.join(dynamics365Folder(), 'XPPConfig');
 
 /**
- * The metadata configuration: the plugin option, else the folders the user gave (folders mode), else XPP_CONFIG, else
- * Visual Studio's active one (registry CurrentMetadataConfig), else the local AOS of a cloud-hosted or VHD environment.
+ * The metadata configuration: the plugin option "config", else the folders the user gave (folders mode), else the
+ * environment the plugin's cloud tools made active (fno-cloud), else XPP_CONFIG, else Visual Studio's active one (registry
+ * CurrentMetadataConfig), else the local AOS of a cloud-hosted or VHD environment.
  */
 export async function resolveConfig(plugin: PluginOptions, options: DiscoveryOptions): Promise<ResolvedConfig> {
     if (plugin.config) {
         return checkConfig(await configFromValue(plugin.config, 'plugin option "config"', options), 'plugin option "config"');
     }
-    if (plugin.packages) {
+    if (isFoldersOnly(plugin) && plugin.packages) {
         if (!options.configsFolder) {
             throw new LauncherError('Folders mode needs %LOCALAPPDATA% (where the configuration is written).');
         }
@@ -95,6 +98,10 @@ export async function resolveConfig(plugin: PluginOptions, options: DiscoveryOpt
     }
     if (plugin.customFolder || plugin.xrefServer || plugin.xrefDatabase) {
         throw new LauncherError('The custom metadata folder and cross-reference database options need the PackagesLocalDirectory option too.', await configHint());
+    }
+    const own = pluginActiveConfig(options.pluginStateFile);
+    if (own) {
+        return checkConfig(own, PluginActiveSource);
     }
     const fromEnv = clean(options.env.XPP_CONFIG);
     if (fromEnv) {
@@ -112,6 +119,19 @@ export async function resolveConfig(plugin: PluginOptions, options: DiscoveryOpt
         }
     }
     throw new LauncherError('No D365FO metadata configuration found.', await configHint());
+}
+
+/** The active configuration in fno-cloud's environments.json, when it names an existing file. */
+export function pluginActiveConfig(stateFile: string | undefined): string | undefined {
+    if (!stateFile) {
+        return undefined;
+    }
+    try {
+        const active = JSON.parse(readFileSync(stateFile, 'utf8'))?.active;
+        return typeof active === 'string' && /\.json$/i.test(active) && existsSync(active) ? active : undefined;
+    } catch {
+        return undefined;
+    }
 }
 
 /** A configuration given as a path, an XPPConfig file name, or a configuration name (newest application version). */
@@ -154,10 +174,11 @@ async function configHint(): Promise<string> {
     const known = names.length
         ? ` Configurations on this machine: ${names.slice(0, 15).join(', ')}${names.length > 15 ? `, and ${names.length - 15} more` : ''}.`
         : ` No configurations in ${xppConfigFolder()}.`;
-    return 'F&O Studio needs D365FO metadata. Two ways to give it: (1) connect to your environment: the F&O Studio setup tool '
-        + '(coming), F&O Studio for VS Code or Visual Studio download the metadata and register it (registry value CurrentMetadataConfig); '
-        + '(2) give the folders: the option "PackagesLocalDirectory" (required), optionally the custom metadata folder and the '
-        + 'cross-reference database. An XPPConfig file or configuration name also works (option "config" or XPP_CONFIG).' + known;
+    return 'F&O Studio needs D365FO metadata. Two ways to give it: (1) connect to your environment: the fno-cloud tool '
+        + 'xpp_connect_environment (or xpp_select_environment for one already on this machine), F&O Studio for VS Code or Visual '
+        + 'Studio download the metadata and register it (registry value CurrentMetadataConfig); (2) give the folders: the option '
+        + '"PackagesLocalDirectory" (required), optionally the custom metadata folder and the cross-reference database. An XPPConfig '
+        + 'file or configuration name also works (option "config" or XPP_CONFIG).' + known;
 }
 
 /** The X++ project: the plugin option, else XPP_PROJECT, else the first *.rnrproj under the project folder. */

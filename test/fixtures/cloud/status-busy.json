@@ -1,0 +1,16 @@
+[
+  {
+    "request": { "method": "GET", "url": "/api/data/v9\\.2/msprov_getfinopsapplicationdetails\\(\\)$" },
+    "response": { "status": 200, "headers": { "Content-Type": "application/json" }, "body": { "applicationdeploymenttype": "OnlineDev", "finopsenvironmentstate": "ExternalOrchestration", "applicationversion": "10.0.2790.108", "platformversion": "7.0.8199.70" } }
+  },
+  {
+    "request": { "method": "GET", "url": "/api/data/v9\\.2/msprov_operationhistories\\?" },
+    "response": { "status": 200, "headers": { "Content-Type": "application/json" }, "body": { "value": [
+      { "msprov_name": "DBSync", "msprov_description": "Full", "statuscode": 1, "statuscode@OData.Community.Display.V1.FormattedValue": "InProgress", "createdon": "2026-12-14T09:00:00Z", "_createdby_value@OData.Community.Display.V1.FormattedValue": "Other Dev", "msprov_asyncoperationid": "22222222-2222-4222-8222-222222222222" }
+    ] } }
+  },
+  {
+    "request": { "method": "GET", "url": "/api/data/v9\\.2/asyncoperations\\(22222222-2222-4222-8222-222222222222\\)" },
+    "response": { "status": 200, "body": { "statuscode": 20, "statuscode@OData.Community.Display.V1.FormattedValue": "In Progress" } }
+  }
+]

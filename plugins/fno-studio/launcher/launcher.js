@@ -36,6 +36,7 @@ __export(main_exports, {
   FoldersHint: () => FoldersHint,
   LastServerWithoutReadOnly: () => LastServerWithoutReadOnly,
   LauncherError: () => LauncherError,
+  PluginActiveSource: () => PluginActiveSource,
   RulesFile: () => RulesFile,
   ServerExe: () => ServerExe,
   TemplateDefaults: () => TemplateDefaults,
@@ -55,9 +56,12 @@ __export(main_exports, {
   foldersConfigName: () => foldersConfigName,
   foldersConfiguration: () => foldersConfiguration,
   installServer: () => installServer,
+  isDesktopHost: () => isDesktopHost,
+  isFoldersOnly: () => isFoldersOnly,
   loadManifest: () => loadManifest,
   main: () => main,
   manifestFile: () => manifestFile,
+  pluginActiveConfig: () => pluginActiveConfig,
   pluginOptions: () => pluginOptions,
   projectDirectory: () => projectDirectory,
   pruneServers: () => pruneServers,
@@ -364,6 +368,18 @@ function readRegistryValue2(name) {
 var import_fs5 = require("fs");
 var path5 = __toESM(require("path"));
 
+// src/shared/mode.ts
+function clean(value) {
+  const text = (value ?? "").trim().replace(/^"(.*)"$/, "$1").trim();
+  return !text || /^\$\{[^}]*\}$/.test(text) ? void 0 : text;
+}
+function isFoldersOnly(options) {
+  return !clean(options.config) && !!clean(options.packages);
+}
+function isDesktopHost(env) {
+  return /^claude-desktop$/i.test(env.FNO_STUDIO_HOST?.trim() ?? "");
+}
+
 // src/launcher/folders.ts
 var import_crypto = require("crypto");
 var import_fs4 = require("fs");
@@ -534,19 +550,16 @@ function pluginOptions(env) {
     allowChanges: /^(true|1|yes|on)$/i.test(clean(env.FNO_STUDIO_ALLOW_CHANGES) ?? "")
   };
 }
-function clean(value) {
-  const text = (value ?? "").trim().replace(/^"(.*)"$/, "$1").trim();
-  return !text || /^\$\{[^}]*\}$/.test(text) ? void 0 : text;
-}
 function projectDirectory(options) {
   return path5.resolve(clean(options.env.CLAUDE_PROJECT_DIR) ?? options.cwd);
 }
+var PluginActiveSource = "plugin (xpp_connect_environment / xpp_select_environment)";
 var xppConfigFolder = () => path5.join(dynamics365Folder(), "XPPConfig");
 async function resolveConfig(plugin, options) {
   if (plugin.config) {
     return checkConfig(await configFromValue(plugin.config, 'plugin option "config"', options), 'plugin option "config"');
   }
-  if (plugin.packages) {
+  if (isFoldersOnly(plugin) && plugin.packages) {
     if (!options.configsFolder) {
       throw new LauncherError("Folders mode needs %LOCALAPPDATA% (where the configuration is written).");
     }
@@ -560,6 +573,10 @@ async function resolveConfig(plugin, options) {
   }
   if (plugin.customFolder || plugin.xrefServer || plugin.xrefDatabase) {
     throw new LauncherError("The custom metadata folder and cross-reference database options need the PackagesLocalDirectory option too.", await configHint());
+  }
+  const own = pluginActiveConfig(options.pluginStateFile);
+  if (own) {
+    return checkConfig(own, PluginActiveSource);
   }
   const fromEnv = clean(options.env.XPP_CONFIG);
   if (fromEnv) {
@@ -576,6 +593,17 @@ async function resolveConfig(plugin, options) {
     }
   }
   throw new LauncherError("No D365FO metadata configuration found.", await configHint());
+}
+function pluginActiveConfig(stateFile) {
+  if (!stateFile) {
+    return void 0;
+  }
+  try {
+    const active = JSON.parse((0, import_fs5.readFileSync)(stateFile, "utf8"))?.active;
+    return typeof active === "string" && /\.json$/i.test(active) && (0, import_fs5.existsSync)(active) ? active : void 0;
+  } catch {
+    return void 0;
+  }
 }
 async function configFromValue(value, origin, options) {
   if (/[\\/]/.test(value) || /\.json$/i.test(value)) {
@@ -613,7 +641,7 @@ async function checkConfig(configFile, source) {
 async function configHint() {
   const names = (await listConfigurations().catch(() => [])).map((c) => `${c.name}___${c.applicationVersion}`);
   const known = names.length ? ` Configurations on this machine: ${names.slice(0, 15).join(", ")}${names.length > 15 ? `, and ${names.length - 15} more` : ""}.` : ` No configurations in ${xppConfigFolder()}.`;
-  return 'F&O Studio needs D365FO metadata. Two ways to give it: (1) connect to your environment: the F&O Studio setup tool (coming), F&O Studio for VS Code or Visual Studio download the metadata and register it (registry value CurrentMetadataConfig); (2) give the folders: the option "PackagesLocalDirectory" (required), optionally the custom metadata folder and the cross-reference database. An XPPConfig file or configuration name also works (option "config" or XPP_CONFIG).' + known;
+  return 'F&O Studio needs D365FO metadata. Two ways to give it: (1) connect to your environment: the fno-cloud tool xpp_connect_environment (or xpp_select_environment for one already on this machine), F&O Studio for VS Code or Visual Studio download the metadata and register it (registry value CurrentMetadataConfig); (2) give the folders: the option "PackagesLocalDirectory" (required), optionally the custom metadata folder and the cross-reference database. An XPPConfig file or configuration name also works (option "config" or XPP_CONFIG).' + known;
 }
 function resolveProject(plugin, options) {
   const dir = projectDirectory(options);
@@ -1010,13 +1038,19 @@ function supportsReadOnly(version) {
   return version ? compareVersions(version, LastServerWithoutReadOnly) > 0 : void 0;
 }
 function discoveryOptions(env, cwd = process.cwd()) {
-  const fnoStudio = env.LOCALAPPDATA ? path8.join(env.LOCALAPPDATA, "fno-studio") : void 0;
+  let fnoStudio;
+  try {
+    fnoStudio = cacheRoot(env);
+  } catch {
+    fnoStudio = void 0;
+  }
   return {
     env,
     cwd,
     localConfigFolder: fnoStudio && path8.join(fnoStudio, "config"),
     configsFolder: fnoStudio && path8.join(fnoStudio, "configs"),
-    desktop: /^claude-desktop$/i.test(env.FNO_STUDIO_HOST?.trim() ?? "")
+    pluginStateFile: fnoStudio && path8.join(fnoStudio, "configs", "environments.json"),
+    desktop: isDesktopHost(env)
   };
 }
 async function serve(env, log) {
@@ -1232,6 +1266,7 @@ if (require.main === module) {
   FoldersHint,
   LastServerWithoutReadOnly,
   LauncherError,
+  PluginActiveSource,
   RulesFile,
   ServerExe,
   TemplateDefaults,
@@ -1251,9 +1286,12 @@ if (require.main === module) {
   foldersConfigName,
   foldersConfiguration,
   installServer,
+  isDesktopHost,
+  isFoldersOnly,
   loadManifest,
   main,
   manifestFile,
+  pluginActiveConfig,
   pluginOptions,
   projectDirectory,
   pruneServers,

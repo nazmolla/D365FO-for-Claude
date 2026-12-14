@@ -28,6 +28,12 @@ const patched = source.replace(original,
     + `FNO_STUDIO_ALLOW_CHANGES: 'true', CLAUDE_PROJECT_DIR: ${JSON.stringify(path.join(root, '.scratch'))} } });\n`
     + "child.stderr.on('data', d => { if (/^\\[fno-studio\\]/m.test(String(d))) process.stderr.write(String(d)); });");
 
+// The environment fno-cloud made active comes before XPP_CONFIG: never let it replace the test configuration.
+const stateFile = path.join(process.env.FNO_STUDIO_CACHE || path.join(process.env.LOCALAPPDATA || '', 'fno-studio'), 'configs', 'environments.json');
+if (fs.existsSync(stateFile) && JSON.parse(fs.readFileSync(stateFile, 'utf8')).active) {
+    console.error(`Refused: ${stateFile} names an active environment, which would replace the test configuration (set FNO_STUDIO_CACHE to an empty folder).`);
+    process.exit(2);
+}
 fs.mkdirSync(path.join(root, '.scratch'), { recursive: true });
 /** @type {any} */
 const m = new Module(probes, module);

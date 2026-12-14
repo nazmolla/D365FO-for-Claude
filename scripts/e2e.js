@@ -95,6 +95,12 @@ if (desktop) {
     delete env.XPP_PROJECT;
 }
 if (cache) env.FNO_STUDIO_CACHE = path.resolve(cache);
+// The environment fno-cloud made active comes before XPP_CONFIG: never let it replace the test configuration.
+const stateFile = path.join(env.FNO_STUDIO_CACHE ?? path.join(process.env.LOCALAPPDATA || '', 'fno-studio'), 'configs', 'environments.json');
+if (!env.FNO_STUDIO_PACKAGES && fs.existsSync(stateFile) && JSON.parse(fs.readFileSync(stateFile, 'utf8')).active) {
+    console.error(`Refused: ${stateFile} names an active environment, which would replace --config. Use --cache <empty folder>.`);
+    process.exit(2);
+}
 
 const started = Date.now();
 const child = spawn(process.execPath, [path.join(root, 'plugins', 'fno-studio', 'launcher', 'launcher.js'), 'serve'], { env, stdio: ['pipe', 'pipe', 'pipe'] });

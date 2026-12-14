@@ -54,5 +54,13 @@ restarts with the change tools. Changes still go to custom models only, with the
 - `validation results`: the Validation line, "Nothing was saved", unknown keys
 - `agents`: F&O Studio agents in VS Code
 
+## Environment (fno-cloud)
+The plugin's `fno-cloud` server (`mcp__plugin_fno-studio_fno-cloud__*`) works on the environment: `xpp_environments`,
+`xpp_environment_status`, `xpp_connect_environment` (set this machine up for a unified developer environment),
+`xpp_select_environment`, `xpp_deploy`, `xpp_run_tests`, `fno_operation_status`, and the read-only data tools when the user
+turned them on (allowData). When the user gave only metadata folders, these tools answer NOT AVAILABLE: say so.
+- Sign-in only with `xpp_sign_in`: the user completes it in the browser. Never ask for a password, code or token in the chat.
+- Deploy, sync, tests, environment setup and database credentials only with the user's permission, never on production.
+
 ## Status
 `fno-studio status` (in the plugin's `bin/`) shows the configuration, project, rules, mode and server version the MCP server uses.
