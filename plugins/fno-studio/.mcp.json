@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "fno-studio": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/launcher/launcher.js", "serve"],
+      "env": {
+        "FNO_STUDIO_CONFIG": "${user_config.config}",
+        "FNO_STUDIO_PROJECT": "${user_config.project}",
+        "FNO_STUDIO_RULES": "${user_config.rules}"
+      }
+    }
+  }
+}

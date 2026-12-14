@@ -1,0 +1,33 @@
+{
+  "name": "fno-studio",
+  "version": "0.1.0",
+  "description": "Dynamics 365 Finance & Operations X++ development for Claude Code: metadata, cross-references, build and the F&O Studio agents, through the F&O Studio MCP server.",
+  "author": {
+    "name": "Mohamed Nazmi",
+    "url": "https://github.com/nazmolla"
+  },
+  "homepage": "https://github.com/nazmolla/D365FO-for-Claude",
+  "repository": "https://github.com/nazmolla/D365FO-for-Claude",
+  "license": "Apache-2.0",
+  "keywords": ["dynamics365", "finance-operations", "x++", "d365fo", "erp"],
+  "userConfig": {
+    "config": {
+      "type": "string",
+      "title": "D365FO configuration",
+      "description": "XPPConfig file (path or file name) or configuration name. Empty: XPP_CONFIG, else Visual Studio's active configuration (registry CurrentMetadataConfig).",
+      "default": ""
+    },
+    "project": {
+      "type": "string",
+      "title": "X++ project (.rnrproj)",
+      "description": "Path of the .rnrproj, relative to the project folder or absolute. Empty: XPP_PROJECT, else the first *.rnrproj under the project folder.",
+      "default": ""
+    },
+    "rules": {
+      "type": "string",
+      "title": "Team rules file",
+      "description": "Markdown file with the team's agent rules (naming, prefixes, patterns). Empty: .xpp/agent-rules.md in the project folder when it exists.",
+      "default": ""
+    }
+  }
+}

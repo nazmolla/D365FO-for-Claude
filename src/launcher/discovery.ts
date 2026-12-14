@@ -1,0 +1,209 @@
+import { Dirent, existsSync, readdirSync, statSync } from 'fs';
+import * as path from 'path';
+import {
+    compareVersions, dynamics365Folder, listConfigurations, loadEnvironment, readConfig, readRegistryValue,
+} from '../../upstream/xpp-vscode/core/src/environment/discovery';
+import { LauncherError } from './log';
+
+/** Values of the plugin's userConfig, passed to the launcher through its environment (see .mcp.json). */
+export interface PluginOptions {
+    config?: string;
+    project?: string;
+    rules?: string;
+}
+
+export interface DiscoveryOptions {
+    env: NodeJS.ProcessEnv;
+    cwd: string;
+    /** Reads a value under HKCU\Software\Microsoft\Dynamics\AX7\Development\Configurations; the registry by default. */
+    readRegistry?: (name: string) => Promise<string | undefined>;
+    /** Where a configuration for a cloud-hosted or VHD environment (no XPPConfig) is written; unset = not looked for. */
+    localConfigFolder?: string;
+}
+
+export interface ResolvedConfig {
+    configFile: string;
+    source: string;
+    frameworkDirectory: string;
+    applicationVersion?: string;
+}
+
+export interface Resolved {
+    projectDir: string;
+    config: ResolvedConfig;
+    project?: { file: string; source: string };
+    rules?: { file: string; source: string };
+}
+
+export const RulesFile = path.join('.xpp', 'agent-rules.md');
+const SkippedFolders = new Set(['node_modules', 'bin', 'obj', 'packages', 'upstream']);
+
+/** The plugin options from the launcher's environment; an unsubstituted ${user_config.x} counts as empty. */
+export function pluginOptions(env: NodeJS.ProcessEnv): PluginOptions {
+    return { config: clean(env.FNO_STUDIO_CONFIG), project: clean(env.FNO_STUDIO_PROJECT), rules: clean(env.FNO_STUDIO_RULES) };
+}
+
+export function clean(value: string | undefined): string | undefined {
+    const text = (value ?? '').trim().replace(/^"(.*)"$/, '$1').trim();
+    return !text || /^\$\{[^}]*\}$/.test(text) ? undefined : text;
+}
+
+/** The folder Claude Code works in: CLAUDE_PROJECT_DIR, else the working directory. */
+export function projectDirectory(options: DiscoveryOptions): string {
+    return path.resolve(clean(options.env.CLAUDE_PROJECT_DIR) ?? options.cwd);
+}
+
+export const xppConfigFolder = () => path.join(dynamics365Folder(), 'XPPConfig');
+
+/**
+ * The metadata configuration: the plugin option, else XPP_CONFIG, else Visual Studio's active one (registry
+ * CurrentMetadataConfig), else the local AOS of a cloud-hosted or VHD environment.
+ */
+export async function resolveConfig(plugin: PluginOptions, options: DiscoveryOptions): Promise<ResolvedConfig> {
+    if (plugin.config) {
+        return checkConfig(await configFromValue(plugin.config, 'plugin option "config"', options), 'plugin option "config"');
+    }
+    const fromEnv = clean(options.env.XPP_CONFIG);
+    if (fromEnv) {
+        return checkConfig(await configFromValue(fromEnv, 'XPP_CONFIG', options), 'XPP_CONFIG');
+    }
+    const registered = await (options.readRegistry ?? readRegistryValue)('CurrentMetadataConfig');
+    if (registered && /\.json$/i.test(registered) && existsSync(registered)) {
+        return checkConfig(registered, 'registry CurrentMetadataConfig');
+    }
+    if (options.localConfigFolder) {
+        const local = await loadEnvironment(undefined, { localConfigFolder: options.localConfigFolder, readRegistry: async () => undefined })
+            .catch(() => undefined);
+        if (local) {
+            return checkConfig(local.configFile, 'local AOS (cloud-hosted or VHD environment)');
+        }
+    }
+    throw new LauncherError('No D365FO metadata configuration found.', await configHint());
+}
+
+/** A configuration given as a path, an XPPConfig file name, or a configuration name (newest application version). */
+async function configFromValue(value: string, origin: string, options: DiscoveryOptions): Promise<string> {
+    if (/[\\/]/.test(value) || /\.json$/i.test(value)) {
+        const file = /[\\/]/.test(value) ? path.resolve(projectDirectory(options), value) : path.join(xppConfigFolder(), value);
+        if (!existsSync(file)) {
+            throw new LauncherError(`The configuration in ${origin} does not exist: ${file}`, await configHint());
+        }
+        return file;
+    }
+    const name = value.toLowerCase();
+    const matches = (await listConfigurations()).filter(c => c.name.toLowerCase() === name);
+    const newest = matches.reduce<typeof matches[number] | undefined>((best, c) =>
+        !best || compareVersions(c.applicationVersion, best.applicationVersion) > 0 ? c : best, undefined);
+    if (!newest) {
+        throw new LauncherError(`No configuration named "${value}" (${origin}) in ${xppConfigFolder()}.`, await configHint());
+    }
+    return newest.configFile;
+}
+
+async function checkConfig(configFile: string, source: string): Promise<ResolvedConfig> {
+    let json: any;
+    try {
+        json = await readConfig(configFile);
+    } catch (err) {
+        throw new LauncherError(`The configuration ${configFile} (${source}) is not readable JSON: ${(err as Error).message}`);
+    }
+    const frameworkDirectory = typeof json?.FrameworkDirectory === 'string' ? json.FrameworkDirectory : '';
+    if (!frameworkDirectory || !existsSync(path.join(frameworkDirectory, 'bin'))) {
+        throw new LauncherError(`The configuration ${configFile} (${source}) points to a missing PackagesLocalDirectory: "${frameworkDirectory}".`,
+            'Download the metadata again (Connect to environment in F&O Studio for VS Code or Visual Studio), or choose another configuration.');
+    }
+    const version = /___(\d+(?:\.\d+)+)\.json$/i.exec(path.basename(configFile))?.[1];
+    return { configFile: path.resolve(configFile), source, frameworkDirectory, applicationVersion: version };
+}
+
+async function configHint(): Promise<string> {
+    const names = (await listConfigurations().catch(() => [])).map(c => `${c.name}___${c.applicationVersion}`);
+    const known = names.length
+        ? ` Configurations on this machine: ${names.slice(0, 15).join(', ')}${names.length > 15 ? `, and ${names.length - 15} more` : ''}.`
+        : ` No configurations in ${xppConfigFolder()}.`;
+    return 'Set the plugin option "config" (/config, F&O Studio) or the environment variable XPP_CONFIG to an XPPConfig file '
+        + 'or configuration name, or connect to an environment in F&O Studio for VS Code or Visual Studio (it sets the registry '
+        + `value CurrentMetadataConfig).${known}`;
+}
+
+/** The X++ project: the plugin option, else XPP_PROJECT, else the first *.rnrproj under the project folder. */
+export function resolveProject(plugin: PluginOptions, options: DiscoveryOptions): { file: string; source: string } | undefined {
+    const dir = projectDirectory(options);
+    for (const [value, source] of [[plugin.project, 'plugin option "project"'], [clean(options.env.XPP_PROJECT), 'XPP_PROJECT']] as const) {
+        if (!value) {
+            continue;
+        }
+        const file = path.resolve(dir, value);
+        if (!/\.rnrproj$/i.test(file) || !isFile(file)) {
+            throw new LauncherError(`The project in ${source} is not an existing .rnrproj file: ${file}`);
+        }
+        return { file, source };
+    }
+    const found = findProjects(dir, 1)[0];
+    return found ? { file: found, source: `found under ${dir}` } : undefined;
+}
+
+/**
+ * *.rnrproj files under a folder, breadth first (shallowest first, then by name), at most maxDepth folders deep and
+ * maxFolders folders read; skips hidden folders and build/dependency output.
+ */
+export function findProjects(root: string, limit: number, maxDepth = 4, maxFolders = 2000): string[] {
+    const found: string[] = [];
+    let queue = [root];
+    let read = 0;
+    for (let depth = 0; depth <= maxDepth && queue.length && found.length < limit; depth++) {
+        const next: string[] = [];
+        for (const dir of queue) {
+            if (read++ >= maxFolders || found.length >= limit) {
+                break;
+            }
+            let entries: Dirent[];
+            try {
+                entries = readdirSync(dir, { withFileTypes: true });
+            } catch {
+                continue;
+            }
+            entries.sort((a, b) => a.name.localeCompare(b.name));
+            for (const entry of entries) {
+                if (entry.isFile() && /\.rnrproj$/i.test(entry.name) && found.length < limit) {
+                    found.push(path.join(dir, entry.name));
+                } else if (entry.isDirectory() && !entry.name.startsWith('.') && !SkippedFolders.has(entry.name.toLowerCase())) {
+                    next.push(path.join(dir, entry.name));
+                }
+            }
+        }
+        queue = next;
+    }
+    return found;
+}
+
+/** The team rules file: the plugin option, else .xpp/agent-rules.md in the project folder. */
+export function resolveRules(plugin: PluginOptions, options: DiscoveryOptions): { file: string; source: string } | undefined {
+    const dir = projectDirectory(options);
+    if (plugin.rules) {
+        const file = path.resolve(dir, plugin.rules);
+        if (!isFile(file)) {
+            throw new LauncherError(`The rules file in plugin option "rules" does not exist: ${file}`);
+        }
+        return { file, source: 'plugin option "rules"' };
+    }
+    const file = path.join(dir, RulesFile);
+    return isFile(file) ? { file, source: `${RulesFile} in the project folder` } : undefined;
+}
+
+export async function resolveAll(plugin: PluginOptions, options: DiscoveryOptions): Promise<Resolved> {
+    return {
+        projectDir: projectDirectory(options),
+        config: await resolveConfig(plugin, options),
+        project: resolveProject(plugin, options),
+        rules: resolveRules(plugin, options),
+    };
+}
+
+function isFile(file: string): boolean {
+    try {
+        return statSync(file).isFile();
+    } catch {
+        return false;
+    }
+}

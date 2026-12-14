@@ -10,3 +10,7 @@ plugins/*/server/
 *.exe
 *.dll
 *.pdb
+
+# Test and scratch output
+test/.tmp/
+.scratch/
