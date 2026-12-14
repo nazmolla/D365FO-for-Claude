@@ -162,7 +162,7 @@ Run with the user present (the sign-in is theirs: `az login` in their terminal).
 (copilot-instructions "Test environment"): never `org2f1d2adc` or a configuration whose custom folder is a real project.
 
 1. **Prepare**: the user ran `az login` (tenant of the test UDE); `claude --plugin-dir ./plugins/fno-studio`; leave
-   `allowData` off. `/mcp` shows `fno-cloud` with 9 tools.
+   `allowData` off. `/mcp` shows `fno-cloud` with 10 tools.
 2. **Status**: ask "F&O Studio status". Expect `fno_status` with the az account and "token available" for the test UDE.
    With az signed out (the user runs `az logout` themselves): `NOT SIGNED IN` with NEXT `az login`, and no browser opens.
 3. **Connect (check)**: `xpp_environments online=true`, then `xpp_connect_environment` with the test UDE's URL and
