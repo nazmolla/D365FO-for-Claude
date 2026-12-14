@@ -1,6 +1,6 @@
 'use strict';
 // Unit tests of fno-cloud, run against the committed bundle (what the plugin ships). No live calls: sign-in is a fake
-// MSAL client or a fake Azure CLI, HTTP is replayed from recorded responses (test/fixtures/cloud and the core's own
+// Azure CLI (never the real one), no PowerShell or DPAPI, HTTP is replayed from recorded responses (test/fixtures/cloud and the core's own
 // fixtures), the private F&O Studio server is a node stand-in, the registry is a map.
 const { test, beforeEach, afterEach, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -43,44 +43,32 @@ afterEach(() => {
 });
 after(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
 
-/** A reversible stand-in for DPAPI: the plain text never appears in the file. */
-const fakeProtector = {
-    protect: async (/** @type {Buffer} */ d) => Buffer.from('FAKEDPAPI:' + Buffer.from(d).reverse().toString('base64')),
-    unprotect: async (/** @type {Buffer} */ d) => {
-        const text = d.toString();
-        if (!text.startsWith('FAKEDPAPI:')) throw new Error('not protected');
-        return Buffer.from(text.slice(10), 'base64').reverse();
-    },
-};
-
-/** A fake MSAL public client: accounts in memory, silent tokens, an interactive flow that never opens a browser. */
-function fakeMsal({ signedIn = true, interactive = /** @type {any} */ (undefined) } = {}) {
-    const account = { username: 'dev@contoso.example', tenantId: '11111111-2222-3333-4444-555555555555', homeAccountId: 'h', environment: 'login', localAccountId: 'l' };
-    /** @type {any[]} */
-    const accounts = signedIn ? [account] : [];
-    const calls = { silent: /** @type {string[]} */ ([]), interactive: 0 };
-    return {
-        calls,
-        getAccounts: async () => accounts.slice(),
-        acquireTokenSilent: async (/** @type {any} */ r) => {
-            calls.silent.push(r.scopes[0]);
-            return accounts.length ? { accessToken: Token } : null;
-        },
-        acquireTokenInteractive: async (/** @type {any} */ r) => {
-            calls.interactive++;
-            if (!interactive) throw new Error('interactive sign-in must not run in this test');
-            await interactive(r);
-            accounts.push(account);
-            return { accessToken: Token, account };
-        },
-        removeAccount: async (/** @type {any} */ a) => { accounts.splice(accounts.indexOf(a), 1); },
-    };
+/**
+ * A fake Azure CLI: records every az command; signed in as dev@contoso.example unless told otherwise.
+ * @param {{ state?: 'signed-in' | 'not-signed-in' | 'missing', token?: (resource: string) => string | undefined, expiresInSeconds?: number }} [o]
+ */
+function fakeAz(o = {}) {
+    /** @type {string[][]} */
+    const runs = [];
+    const state = o.state ?? 'signed-in';
+    const az = cloud.azureCli(async (/** @type {string[]} */ args) => {
+        runs.push(args);
+        assert.ok(cloud.isAllowedAzCommand(args), `only allowed az commands run: ${args.join(' ')}`);
+        if (state === 'missing') return { ok: false, stdout: '', missing: true };
+        if (args[1] === 'show') {
+            return state === 'signed-in' ? { ok: true, stdout: JSON.stringify({ user: { name: 'dev@contoso.example' }, tenantId: '11111111-2222-3333-4444-555555555555' }) } : { ok: false, stdout: '' };
+        }
+        const resource = args[args.indexOf('--resource') + 1];
+        const token = o.token ? o.token(resource) : Token;
+        return token ? { ok: true, stdout: JSON.stringify({ accessToken: token, expires_on: Math.floor(Date.now() / 1000) + (o.expiresInSeconds ?? 3600), tenant: 't' }) } : { ok: false, stdout: '' };
+    });
+    return Object.assign(az, { runs });
 }
 
 /**
  * A sandbox: LOCALAPPDATA with an XPPConfig configuration of a unified environment (contoso), a built package, an X++
  * project, and fno-cloud's services with fakes.
- * @param {{ allowData?: boolean, config?: boolean, mode?: string, msal?: any, az?: any, local?: boolean, overrides?: any, registry?: Map<string,string> }} [o]
+ * @param {{ allowData?: boolean, config?: boolean, mode?: string, az?: any, local?: boolean, overrides?: any, registry?: Map<string,string> }} [o]
  */
 function sandbox(o = {}) {
     const dir = path.join(tmpRoot, `t${Math.random().toString(36).slice(2, 8)}`);
@@ -115,7 +103,7 @@ function sandbox(o = {}) {
     };
     const registry = o.registry ?? new Map();
     const fakeRegistry = { read: async (/** @type {string} */ n) => registry.get(n) };
-    const msal = o.msal === undefined ? fakeMsal() : o.msal;
+    const az = o.az ?? fakeAz();
     const environments = new cloud.Environments({
         root: env.FNO_STUDIO_CACHE, env, cwd: projectDir, readRegistry: fakeRegistry.read,
         resolveDataverse: async () => Dataverse,
@@ -123,15 +111,13 @@ function sandbox(o = {}) {
     const services = cloud.createServices({
         env,
         cwd: projectDir,
-        protector: fakeProtector,
-        signIn: { msal: msal ?? undefined, az: o.az, openBrowser: async () => { throw new Error('no browser in tests'); } },
+        az,
         serverLaunch: async () => ({ command: process.execPath, prefix: [path.join(Fixtures, 'fake-server.js'), record] }),
         overrides: {
             environments,
             serverExe: async () => 'C:\\fake\\XppVsCode.Server.exe',
             publicAddress: async () => '203.0.113.10',
             startWaitMs: 2000,
-            signInWaitSeconds: 2,
             pollIntervalMs: 1,
             ...o.overrides,
         },
@@ -160,7 +146,7 @@ function sandbox(o = {}) {
         if (response.error) return { error: response.error, text: '', isError: true };
         return { text: response.result.content[0].text, isError: !!response.result.isError };
     }
-    return { dir, env, configFile, services, call, mcp, outputs, responses, notifications, registry, record, msal, custom, environments };
+    return { dir, env, configFile, services, call, mcp, outputs, responses, notifications, registry, record, az, custom, environments };
 }
 
 /** Fails when a secret reached a tool result, a notification or the log. @param {{ outputs: string[] }} box */
@@ -182,10 +168,10 @@ test('protocol: initialize, tools/list without and with allowData, unknown and h
     const init = off.responses.get(1).result;
     assert.equal(init.protocolVersion, '2025-03-26');
     assert.equal(init.serverInfo.name, 'fno-cloud');
-    assert.match(init.instructions, /ONLY in the browser/);
+    assert.match(init.instructions, /own Azure CLI sign-in .* No tool signs in; never run az login/s);
     await off.mcp.handleLine(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }));
     const names = off.responses.get(2).result.tools.map((/** @type {any} */ t) => t.name);
-    assert.deepEqual(names, ['xpp_sign_in', 'xpp_sign_out', 'xpp_environments', 'xpp_select_environment', 'xpp_environment_status',
+    assert.deepEqual(names, ['fno_status', 'xpp_environments', 'xpp_select_environment', 'xpp_environment_status',
         'xpp_connect_environment', 'xpp_deploy', 'xpp_run_tests', 'fno_operation_status']);
     for (const tool of off.responses.get(2).result.tools) {
         assert.ok(tool.description.length > 80, `${tool.name} has a description`);
@@ -207,7 +193,7 @@ test('protocol: initialize, tools/list without and with allowData, unknown and h
     const on = sandbox({ allowData: true });
     await on.mcp.handleLine(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }));
     const withData = on.responses.get(1).result.tools.map((/** @type {any} */ t) => t.name);
-    assert.equal(withData.length, 12);
+    assert.equal(withData.length, 11);
     assert.ok(['xpp_request_database_credentials', 'xpp_query_data', 'xpp_reconcile_data'].every(n => withData.includes(n)));
 });
 
@@ -215,7 +201,7 @@ test('protocol: the bundle runs as a stdio MCP server', async () => {
     const { spawn } = require('child_process');
     const box = sandbox();
     const child = spawn(process.execPath, [path.join(__dirname, '..', 'plugins', 'fno-studio', 'cloud', 'cloud.js')], {
-        env: { ...process.env, ...box.env, FNO_STUDIO_CLIENT_ID: '', FNO_STUDIO_ALLOW_DATA: 'false' }, windowsHide: true,
+        env: { ...process.env, ...box.env, FNO_STUDIO_ALLOW_DATA: 'false' }, windowsHide: true,
     });
     let out = '';
     child.stdout.on('data', d => { out += d; });
@@ -228,7 +214,7 @@ test('protocol: the bundle runs as a stdio MCP server', async () => {
     await new Promise(r => child.on('exit', r));
     const lines = out.split('\n').filter(Boolean).map(l => JSON.parse(l));
     assert.equal(lines.length, 3, 'every stdout line is a protocol message');
-    assert.equal(lines[1].result.tools.length, 9);
+    assert.equal(lines[1].result.tools.length, 8);
     assert.equal(lines[2].result.content[0].text, 'No operations in this session.');
 });
 
@@ -271,14 +257,14 @@ test('xpp_environment_status: READY with history; NOT SIGNED IN; NO ENVIRONMENT;
     } finally {
         http.restore();
     }
-    assert.deepEqual(box.msal.calls.silent, [`${Dataverse}/.default`]);
-    assert.equal(box.msal.calls.interactive, 0, 'a tool never starts an interactive sign-in');
+    assert.deepEqual(box.az.runs, [['account', 'show', '--output', 'json'], ['account', 'get-access-token', '--resource', Dataverse, '--output', 'json']]);
     assertNoSecrets(box);
 
-    const signedOut = sandbox({ msal: fakeMsal({ signedIn: false }) });
+    const signedOut = sandbox({ az: fakeAz({ state: 'not-signed-in' }) });
     const r2 = await signedOut.call('xpp_environment_status');
     assert.equal(r2.isError, true);
-    assert.match(r2.text, /^NOT SIGNED IN: No sign-in for https:\/\/contoso\.crm\.dynamics\.com\.\nNEXT: Call xpp_sign_in/);
+    assert.match(r2.text, /^NOT SIGNED IN: The Azure CLI is not signed in\.\nNEXT: Ask the user to open a terminal and run `az login`.*Never run az login yourself/);
+    assert.ok(signedOut.az.runs.every((/** @type {string[]} */ a) => a[1] === 'show'), 'no token request without an az sign-in');
 
     const none = sandbox({ config: false });
     const r3 = await none.call('xpp_environment_status');
@@ -321,8 +307,13 @@ test('xpp_environment_status: READY with history; NOT SIGNED IN; NO ENVIRONMENT;
 });
 
 test('xpp_deploy: deploys the project\'s package as an operation; the deploy state is recorded', async () => {
-    const box = sandbox();
-    const http = replay([...fixture('status-dev.json'), ...coreFixture('deploy.json')]);
+    // Core's deployPackages zips with PowerShell: replaced here, so tests never start PowerShell (core tests its own deploy).
+    /** @type {any[]} */
+    const deploys = [];
+    const box = sandbox({ overrides: { deployPackages: async (/** @type {any} */ dv, /** @type {any[]} */ packages, /** @type {string} */ sync) => {
+        deploys.push({ url: dv.url, packages: packages.map(p => p.name), sync });
+    } } });
+    const http = replay(fixture('status-dev.json'));
     try {
         const started = await box.call('xpp_deploy', { dbSync: 'None' });
         assert.equal(started.isError, false, started.text);
@@ -334,9 +325,7 @@ test('xpp_deploy: deploys the project\'s package as an operation; the deploy sta
         }
         assert.match(text, /^DEPLOY SUCCEEDED: XvsPkg \(models: XvsModel\) to https:\/\/contoso\.crm\.dynamics\.com with database sync 'None'/);
         assert.equal(http.remaining(), 0);
-        const created = JSON.parse(http.requests.find((/** @type {any} */ r) => r.method === 'POST' && /msprov_fnopackages$/.test(r.url)).body);
-        assert.equal(created.msprov_name, 'XvsPkg_1_0_0_1_managed.zip');
-        assert.equal(created.msprov_dbsyncoptions, 0);
+        assert.deepEqual(deploys, [{ url: Dataverse, packages: ['XvsPkg'], sync: 'None' }]);
     } finally {
         http.restore();
     }
@@ -428,7 +417,7 @@ test('xpp_run_tests: discovers through the private server, runs on the environme
     assert.match(r2.text, /^INVALID INPUT: Pass "model"/);
 });
 
-test('database credentials: Writer refused unless asked; Reader kept protected, never shown; local needs none', async () => {
+test('database credentials: Writer refused unless asked; Reader kept in memory only, never shown; local needs none', async () => {
     const box = sandbox({ allowData: true });
     const writer = await box.call('xpp_request_database_credentials', { reason: 'Fix a record', role: 'Writer' });
     assert.match(writer.text, /^REFUSED: Writer access is requested only when the user explicitly asked/);
@@ -444,9 +433,10 @@ test('database credentials: Writer refused unless asked; Reader kept protected, 
     } finally {
         http.restore();
     }
-    const file = path.join(box.env.FNO_STUDIO_CACHE, 'credentials', 'contoso.dat');
-    const stored = fs.readFileSync(file, 'utf8');
-    assert.ok(stored.startsWith('FAKEDPAPI:') && !stored.includes('JIT-PASSWORD'), 'protected at rest');
+    assert.equal(fs.existsSync(path.join(box.env.FNO_STUDIO_CACHE, 'credentials')), false, 'nothing on disk');
+    assert.ok(await box.services.vault.get('contoso'), 'kept in memory');
+    const restarted = sandbox({ allowData: true });
+    assert.equal(await restarted.services.vault.get('contoso'), undefined, 'a new fno-cloud process has to request them again');
     assertNoSecrets(box);
 
     const asked = sandbox({ allowData: true });
@@ -502,70 +492,57 @@ test('xpp_query_data and xpp_reconcile_data: NO DATABASE ACCESS, SELECT only, ro
     assertNoSecrets(box);
 });
 
-test('xpp_sign_in: browser sign-in as an operation (fake MSAL); already signed in; no clientId and no az; sign out', async () => {
-    /** @type {any[]} */
-    const asked = [];
-    const msal = fakeMsal({ signedIn: false, interactive: async (/** @type {any} */ r) => { asked.push(r); await new Promise(res => setTimeout(res, 100)); } });
-    const box = sandbox({ msal });
-    const r = await box.call('xpp_sign_in');
-    assert.match(r.text, /^SIGNED IN: dev@contoso\.example \(browser sign-in\) for https:\/\/contoso\.crm\.dynamics\.com\./);
-    assert.deepEqual(asked[0].scopes, [`${Dataverse}/.default`]);
-    assert.equal(asked[0].prompt, 'select_account');
-    assert.equal(asked[0].deviceCode, undefined);
-    const again = await box.call('xpp_sign_in');
-    assert.match(again.text, /^SIGNED IN: dev@contoso\.example/);
-    assert.equal(msal.calls.interactive, 1, 'signed in: no second browser window');
-
-    const slow = fakeMsal({ signedIn: false, interactive: () => new Promise(res => setTimeout(res, 2500)) });
-    const pending = sandbox({ msal: slow, overrides: { signInWaitSeconds: 0.2 } });
-    const p = await pending.call('xpp_sign_in', { environmentUrl: 'https://contoso.crm.dynamics.com' });
-    assert.match(p.text, /^RUNNING: Browser sign-in for https:\/\/contoso\.crm\.dynamics\.com .*complete the sign-in there/);
-    const id = /operation (op-[\w-]+)/.exec(p.text)?.[1];
-    const done = await pending.call('fno_operation_status', { operationId: id, waitSeconds: 10 });
-    assert.match(done.text, /^SIGNED IN: dev@contoso\.example/);
-
-    const unconfigured = sandbox({ msal: null });
-    const u = await unconfigured.call('xpp_sign_in');
-    assert.equal(u.isError, true);
-    assert.match(u.text, /^NOT SIGNED IN: Browser sign-in is not configured/);
-    assert.match(u.text, /NEXT: .*plugin options "clientId".*Never ask for a password or a token in the chat\./);
-
-    const out = await box.call('xpp_sign_out');
-    assert.match(out.text, /^Signed out dev@contoso\.example: the plugin's token cache is empty\./);
-    const after = await box.call('xpp_environment_status');
-    assert.match(after.text, /^NOT SIGNED IN/);
+test('fno_status: Azure CLI account, token check, resolved configuration and server; never a token; NEXT az login when not signed in', async () => {
+    const box = sandbox();
+    const r = await box.call('fno_status');
+    assert.equal(r.isError, false, r.text);
+    assert.match(r.text, /^sign-in {5}Azure CLI: dev@contoso\.example \(tenant 11111111-2222-3333-4444-555555555555\)/);
+    assert.match(r.text, /\ntoken {7}available for https:\/\/contoso\.crm\.dynamics\.com/);
+    assert.match(r.text, /\ndata {8}business data tools off/);
+    assert.match(r.text, /\nmode {8}read-only/);
+    assert.match(r.text, /\nconfig {6}configFile: .*contoso___10\.0\.2790\.108\.json/);
+    assert.match(r.text, /\nproject {5}file: .*XvsDemo\.rnrproj/);
+    assert.match(r.text, /\nserver {6}version: \d+\.\d+\.\d+/);
+    assert.doesNotMatch(r.text, /NEXT:/);
     assertNoSecrets(box);
-});
 
-test('Azure CLI fallback: used only when `az account show` succeeds; never signs in', async () => {
-    /** @type {string[][]} */
-    const runs = [];
-    const signedOut = cloud.azureCli(async (/** @type {string[]} */ args) => { runs.push(args); return { ok: false, stdout: '' }; });
-    assert.equal(await signedOut.token('https://contoso.crm.dynamics.com/'), undefined);
-    assert.deepEqual(runs, [['account', 'show', '--output', 'json']], 'no get-access-token, no login');
-
-    /** @type {string[][]} */
-    const runs2 = [];
-    const signedIn = cloud.azureCli(async (/** @type {string[]} */ args) => {
-        runs2.push(args);
-        return args[1] === 'show' ? { ok: true, stdout: JSON.stringify({ user: { name: 'dev@contoso.example' }, tenantId: 't' }) } : { ok: true, stdout: `${Token}\n` };
-    });
-    assert.equal(await signedIn.token('https://contoso.crm.dynamics.com/api/data'), Token);
-    assert.deepEqual(runs2[1], ['account', 'get-access-token', '--resource', 'https://contoso.crm.dynamics.com', '--query', 'accessToken', '--output', 'tsv']);
-    assert.ok(runs2.every(a => !a.includes('login')));
-    await assert.rejects(signedIn.token('http://evil.example'), /Only https resources/);
-
-    const box = sandbox({ msal: null, az: signedIn });
+    for (const [state, next] of /** @type {[any, RegExp][]} */ ([['not-signed-in', /NOT SIGNED IN: the Azure CLI is not signed in[\s\S]*NEXT: Ask the user to open a terminal and run `az login`/],
+        ['missing', /NOT SIGNED IN: the Azure CLI \(az\) is not installed[\s\S]*NEXT: Ask the user to install the Azure CLI/]])) {
+        const s = sandbox({ az: fakeAz({ state }) });
+        const out = await s.call('fno_status');
+        assert.equal(out.isError, false);
+        assert.match(out.text, next);
+        assert.ok(s.az.runs.every((/** @type {string[]} */ a) => a[1] === 'show'));
+    }
+    const otherTenant = sandbox({ az: fakeAz({ token: () => undefined }) });
+    const o = await otherTenant.call('fno_status');
+    assert.match(o.text, /token {7}NOT AVAILABLE for https:\/\/contoso\.crm\.dynamics\.com/);
     const http = replay(fixture('status-dev.json'));
     try {
-        const r = await box.call('xpp_environment_status');
-        assert.match(r.text, /^READY/);
+        const e = await otherTenant.call('xpp_environment_status');
+        assert.match(e.text, /^NOT SIGNED IN: The Azure CLI is signed in as dev@contoso\.example .*returns no token for https:\/\/contoso\.crm\.dynamics\.com/);
     } finally {
         http.restore();
     }
-    const s = await box.call('xpp_sign_in');
-    assert.match(s.text, /^SIGNED IN: dev@contoso\.example \(Azure CLI\)/);
-    assertNoSecrets(box);
+});
+
+test('Azure CLI: only account show and get-access-token run; tokens cached in memory until shortly before they expire', async () => {
+    for (const args of [['login'], ['logout'], ['account', 'set'], ['account', 'clear'], ['login', '--use-device-code']]) {
+        assert.equal(cloud.isAllowedAzCommand(args), false, args.join(' '));
+        await assert.rejects(cloud.runAz(args), /Refused az command/);
+    }
+    const az = fakeAz();
+    const signIn = new cloud.SignIn(az);
+    assert.equal(await signIn.getToken('https://contoso.crm.dynamics.com/api/data'), Token);
+    assert.equal(await signIn.getToken('https://contoso.crm.dynamics.com/'), Token);
+    assert.equal(az.runs.filter((/** @type {string[]} */ a) => a[1] === 'get-access-token').length, 1, 'second call from memory');
+    await assert.rejects(signIn.getToken('http://evil.example'), /Only https resources/);
+
+    const shortLived = fakeAz({ expiresInSeconds: 60 });
+    const s2 = new cloud.SignIn(shortLived);
+    await s2.getToken(Dataverse);
+    await s2.getToken(Dataverse);
+    assert.equal(shortLived.runs.filter((/** @type {string[]} */ a) => a[1] === 'get-access-token').length, 2, 'a token about to expire is not reused');
 });
 
 test('xpp_environments lists the active, the plugin\'s and XPPConfig\'s environments, and online ones', async () => {
@@ -601,9 +578,9 @@ test('xpp_connect_environment: checks, prerequisites, setup as an operation with
     const invalidUrl = await box.call('xpp_connect_environment', { environmentUrl: 'https://make.powerapps.com/environments/x' });
     assert.match(invalidUrl.text, /^INVALID INPUT: That is a portal page/);
 
-    const signedOut = sandbox({ config: false, msal: fakeMsal({ signedIn: false }) });
+    const signedOut = sandbox({ config: false, az: fakeAz({ state: 'not-signed-in' }) });
     const ns = await signedOut.call('xpp_connect_environment', { environmentUrl: 'https://contoso.crm.dynamics.com' });
-    assert.match(ns.text, /^NOT SIGNED IN: .*\nNEXT: Call xpp_sign_in with environmentUrl https:\/\/contoso\.crm\.dynamics\.com/);
+    assert.match(ns.text, /^NOT SIGNED IN: .*\nNEXT: Ask the user to open a terminal and run `az login`/);
 
     const http0 = replay(fixture('ude-prod.json'));
     try {
@@ -693,36 +670,14 @@ test('redact, refuseNonSelect, options', () => {
     assert.equal(cloud.redact('https://a.blob.core.windows.net/x.zip?sv=1&sig=abc123&se=2'), 'https://a.blob.core.windows.net/x.zip?sv=1&sig=[redacted]&se=2');
     assert.equal(cloud.refuseNonSelect('select 1'), undefined);
     assert.match(cloud.refuseNonSelect('update x set y = 1') ?? '', /only a SELECT/);
-    const o = cloud.cloudOptions({ LOCALAPPDATA: 'C:\\x', FNO_STUDIO_CLIENT_ID: 'not-a-guid', FNO_STUDIO_TENANT: 'contoso.onmicrosoft.com', FNO_STUDIO_ALLOW_DATA: '${user_config.allowData}' });
-    assert.equal(o.clientId, undefined);
-    assert.equal(o.tenant, 'contoso.onmicrosoft.com');
+    const o = cloud.cloudOptions({ LOCALAPPDATA: 'C:\\x', FNO_STUDIO_ALLOW_DATA: '${user_config.allowData}' });
     assert.equal(o.allowData, false, 'an unsubstituted option is off');
-    assert.equal(o.problems.length, 1);
     assert.equal(cloud.cloudOptions({ LOCALAPPDATA: 'C:\\x', FNO_STUDIO_ALLOW_DATA: 'true' }).allowData, true);
 });
 
-test('MSAL cache plugin: the cache file is protected and reloaded when another process changed it', async () => {
-    const dir = path.join(tmpRoot, 'cache');
-    fs.mkdirSync(dir, { recursive: true });
-    const file = path.join(dir, 'msal-cache.dat');
-    const plugin = new cloud.ProtectedCachePlugin(file, fakeProtector);
-    let cache = '';
-    const context = (/** @type {boolean} */ changed) => ({ cacheHasChanged: changed, tokenCache: { serialize: () => '{"RefreshToken":{"x":"SHOULD-NOT-LEAK"}}', deserialize: (/** @type {string} */ t) => { cache = t; } } });
-    await plugin.afterCacheAccess(/** @type {any} */ (context(true)));
-    assert.ok(!fs.readFileSync(file, 'utf8').includes('SHOULD-NOT-LEAK'));
-    const other = new cloud.ProtectedCachePlugin(file, fakeProtector);
-    await other.beforeCacheAccess(/** @type {any} */ (context(false)));
-    assert.equal(cache, '{"RefreshToken":{"x":"SHOULD-NOT-LEAK"}}');
-});
-
-test('DPAPI (Windows): protects and unprotects for the current user', { skip: process.platform !== 'win32' }, async () => {
-    const data = Buffer.from('round trip ü 123');
-    const protectedData = await cloud.dpapi.protect(data);
-    assert.ok(!protectedData.includes(data));
-    assert.deepEqual(await cloud.dpapi.unprotect(protectedData), data);
-});
-
-test('the bundle has no device-code or username/password flow', () => {
-    const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'cloud', 'auth.ts'), 'utf8');
-    assert.doesNotMatch(source, /acquireTokenByDeviceCode\(|acquireTokenByUsernamePassword\(|['"]login['"]|['"]--use-device-code['"]/);
+test('no sign-in flow, no PowerShell or DPAPI in fno-cloud', () => {
+    const source = fs.readdirSync(path.join(__dirname, '..', 'src', 'cloud')).map(f => fs.readFileSync(path.join(__dirname, '..', 'src', 'cloud', f), 'utf8')).join('\n');
+    assert.doesNotMatch(source, /acquireToken|msal|['"]login['"]|['"]logout['"]|--use-device-code|['"]powershell(\.exe)?['"]|powershell\.exe|ProtectedData|CryptProtect|dpapi/i);
+    const bundle = fs.readFileSync(path.join(__dirname, '..', 'plugins', 'fno-studio', 'cloud', 'cloud.js'), 'utf8');
+    assert.doesNotMatch(bundle, /msal|ProtectedData|CryptProtect|['"]login['"]|['"]logout['"]/i);
 });

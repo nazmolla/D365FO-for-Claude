@@ -18,7 +18,7 @@ Total: about 6–8 weeks. Phases 1 and 2 can run in parallel; 4 depends on 0, 2 
 | # | Decision | Options | Outcome |
 |---|---|---|---|
 | D1 | Where the shared core and plugin live | Monorepo in `xpp-vscode` / separate repo consuming a package | **Decided**: core in `xpp-vscode/core` (`@fno-studio/core`); plugin in this repo, core consumed through the `upstream/xpp-vscode` submodule |
-| D2 | Default sign-in | User's own client ID / az CLI / publisher multi-tenant app | **Decided**: own client ID + az CLI fallback; publisher app later |
+| D2 | Default sign-in | User's own client ID / az CLI / publisher multi-tenant app | **Decided (2026-12-14)**: Azure CLI only (the user's `az login`); own or multi-tenant app registration deferred |
 | D3 | Business data from Claude | Off / opt-in Reader with hook / never | **Decided**: opt-in Reader + per-call ask, non-production only |
 | D4 | Debugger | A standalone (needs spike + licence answer) / B VS Code as debug host | Open: B unless the spike passes and Microsoft's licence permits A in writing |
 | D5 | Marketplace location | Inside `xpp-vscode` / separate repo | **Decided**: separate repo [nazmolla/D365FO-for-Claude](https://github.com/nazmolla/D365FO-for-Claude) |
@@ -33,7 +33,7 @@ Total: about 6–8 weeks. Phases 1 and 2 can run in parallel; 4 depends on 0, 2 
 | MCP tool timeouts on long operations | Failed deploys/tests from the model's view | Start + status polling, monitors |
 | Claude Code plugin features still moving (monitors experimental, `engines`, MCP checks need recent versions) | Breakage on update | `engines` range, CI `plugin validate`, avoid experimental features for required paths |
 | Undocumented Dataverse `msprov_*` actions change | Deploy/tests/data break in both products | Shared core = one fix; keep the manual fallbacks documented |
-| Auth app registration needs tenant consent | Users blocked at sign-in | az CLI path; clear docs |
+| Users without the Azure CLI | Environment tools unusable | NOT SIGNED IN says how to install it and run `az login`; metadata tools need no sign-in |
 | Unsigned server exe | SmartScreen/AV friction | SHA-256 check; SignPath when configured |
 | Drift between extension and plugin | Bugs fixed twice | Shared core, single agent source, one golden master and smoke suites for both |
 | Write tools driven with less UI oversight | Unwanted metadata changes | Server write policy unchanged, PreToolUse hooks, read-only agents limited by `tools:` |

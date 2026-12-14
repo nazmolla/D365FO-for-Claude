@@ -1,10 +1,9 @@
 import * as path from 'path';
 import { readFileSync } from 'fs';
 import { ensureServer, loadManifest } from '../launcher/install';
-import { azureCli, createMsalClient, SignIn, SignInOptions } from './auth';
+import { AzureCli, azureCli, SignIn } from './auth';
 import { CredentialVault } from './credentials';
 import { DeployStates } from './devops';
-import { dpapi, Protector } from './dpapi';
 import { Environments } from './environments';
 import { redact } from './errors';
 import { McpServer, Tool } from './mcp';
@@ -16,7 +15,6 @@ import { CloudServices, cloudTools } from './tools';
 export * from './auth';
 export * from './credentials';
 export * from './devops';
-export * from './dpapi';
 export * from './environments';
 export * from './errors';
 export * from './mcp';
@@ -33,9 +31,10 @@ const stderr = (line: string) => process.stderr.write(`[fno-cloud] ${redact(line
 export const Instructions = `F&O Studio cloud tools (fno-cloud) for a Dynamics 365 Finance & Operations environment: sign-in, environments and \
 their setup, deploy and database sync, SysTest runs and, when the user turned it on, read-only business data.
 Rules:
-- Sign-in happens ONLY in the browser through xpp_sign_in. Never ask the user for a password, a code, a token or a connection string, and never \
-suggest pasting one into the chat.
-- Long operations (deploy, sync, tests, environment setup, sign-in) return an operation id: poll fno_operation_status (it waits up to 60 s per call).
+- Sign-in is the user's own Azure CLI sign-in (az login in their terminal, completed in their browser). No tool signs in; never run az login \
+yourself, never ask the user for a password, a code, a token or a connection string, and never suggest pasting one into the chat. fno_status shows \
+the account and what F&O Studio resolved (configuration, project, rules, mode, server).
+- Long operations (deploy, sync, tests, environment setup) return an operation id: poll fno_operation_status (it waits up to 60 s per call).
 - Error results start with a code and end with NEXT: NO ENVIRONMENT, NOT SIGNED IN, NO DATABASE ACCESS, NOT AVAILABLE, BUSY, REFUSED, \
 PREREQUISITES MISSING. Follow the NEXT line; never retry a BUSY environment blindly (xpp_environment_status first).
 - Deploy, database sync, test runs and database credentials only on unified developer environments, never production; ask the user before \
@@ -45,9 +44,8 @@ each deploy, sync, test run, environment setup or credential request.
 export interface CloudHostOptions {
     env?: NodeJS.ProcessEnv;
     cwd?: string;
-    protector?: Protector;
-    /** Replaces MSAL and the Azure CLI (tests). */
-    signIn?: SignInOptions;
+    /** Replaces the Azure CLI (tests). */
+    az?: AzureCli;
     /** Replaces how the private server is started (tests). */
     serverLaunch?: () => Promise<ServerLaunch>;
     overrides?: Partial<CloudServices>;
@@ -58,14 +56,7 @@ export function createServices(host: CloudHostOptions = {}): CloudServices & { p
     const env = host.env ?? process.env;
     const cwd = host.cwd ?? process.cwd();
     const options = cloudOptions(env);
-    const protector = host.protector ?? dpapi;
-    const signIn = new SignIn(host.signIn ?? {
-        msal: options.clientId
-            ? createMsalClient({ clientId: options.clientId, tenant: options.tenant, cacheFile: path.join(options.root, 'auth', 'msal-cache.dat'), protector })
-            : undefined,
-        msalMissing: options.problems.find(p => p.includes('clientId')) ?? 'the plugin option "clientId" is empty',
-        az: azureCli(),
-    });
+    const signIn = new SignIn(host.az ?? azureCli());
     const environments = host.overrides?.environments ?? new Environments({ root: options.root, env, cwd });
     const serverExe = host.overrides?.serverExe ?? (async () => (await ensureServer(loadManifest(path.join(pluginRoot(), 'server-manifest.json')), env, stderr)).exe);
     const configFile = async () => (await environments.activeConfig('The F&O Studio server')).configFile;
@@ -77,7 +68,7 @@ export function createServices(host: CloudHostOptions = {}): CloudServices & { p
         signIn,
         environments,
         operations: new Operations(path.join(options.root, 'operations.log'), stderr),
-        vault: new CredentialVault(path.join(options.root, 'credentials'), protector),
+        vault: new CredentialVault(),
         server,
         deployStates: new DeployStates(path.join(options.root, 'deploy-state.json')),
         serverExe,
@@ -110,7 +101,7 @@ export function serve(): void {
         stderr(problem);
     }
     const tools = cloudTools(services);
-    stderr(`started: ${tools.length} tools, business data ${services.options.allowData ? 'on' : 'off'}, browser sign-in ${services.signIn.browserSignInAvailable ? 'configured' : 'not configured (no clientId)'}`);
+    stderr(`started: ${tools.length} tools, business data ${services.options.allowData ? 'on' : 'off'}, sign-in: Azure CLI`);
     const mcp = createMcpServer(() => tools, line => process.stdout.write(line));
     process.stdin.setEncoding('utf8');
     process.stdin.on('data', (chunk: string) => mcp.receive(chunk));

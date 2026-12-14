@@ -55,6 +55,7 @@ __export(main_exports, {
   folderVersion: () => folderVersion,
   foldersConfigName: () => foldersConfigName,
   foldersConfiguration: () => foldersConfiguration,
+  formatStatus: () => formatStatus,
   installServer: () => installServer,
   isDesktopHost: () => isDesktopHost,
   isFoldersOnly: () => isFoldersOnly,
@@ -63,9 +64,12 @@ __export(main_exports, {
   manifestFile: () => manifestFile,
   pluginActiveConfig: () => pluginActiveConfig,
   pluginOptions: () => pluginOptions,
+  pluginRoot: () => pluginRoot,
+  pluginVersion: () => pluginVersion,
   projectDirectory: () => projectDirectory,
   pruneServers: () => pruneServers,
   readZip: () => readZip,
+  recordStart: () => recordStart,
   resolveAll: () => resolveAll,
   resolveConfig: () => resolveConfig,
   resolveProject: () => resolveProject,
@@ -74,14 +78,14 @@ __export(main_exports, {
   serverArgs: () => serverArgs,
   serverFolder: () => serverFolder,
   sha256: () => sha256,
+  statusReport: () => statusReport,
   supportsReadOnly: () => supportsReadOnly,
   writeFoldersConfig: () => writeFoldersConfig,
   xppConfigFolder: () => xppConfigFolder
 });
 module.exports = __toCommonJS(main_exports);
 var import_child_process3 = require("child_process");
-var import_fs8 = require("fs");
-var path8 = __toESM(require("path"));
+var path9 = __toESM(require("path"));
 
 // upstream/xpp-vscode/core/src/environment/discovery.ts
 var import_child_process2 = require("child_process");
@@ -161,11 +165,11 @@ function readRegistryValue(key, name) {
   }, () => void 0);
 }
 function run(file, args, timeout = 3e4) {
-  return new Promise((resolve7, reject) => (0, import_child_process.execFile)(file, args, { windowsHide: true, timeout }, (error, stdout, stderr) => {
+  return new Promise((resolve8, reject) => (0, import_child_process.execFile)(file, args, { windowsHide: true, timeout }, (error, stdout, stderr) => {
     if (error) {
       reject(new Error(`${path.basename(file)} ${args.join(" ")}: ${(stderr || stdout || error.message).toString().trim()}`));
     } else {
-      resolve7(stdout.toString());
+      resolve8(stdout.toString());
     }
   }));
 }
@@ -352,14 +356,14 @@ function compareVersions(a, b) {
   return 0;
 }
 function readRegistryValue2(name) {
-  return new Promise((resolve7) => {
+  return new Promise((resolve8) => {
     (0, import_child_process2.execFile)("reg", ["query", ConfigurationsKey, "/v", name], { windowsHide: true }, (err, stdout) => {
       if (err) {
-        resolve7(void 0);
+        resolve8(void 0);
         return;
       }
       const match = stdout.match(new RegExp(`${name}\\s+REG_\\w+\\s+(.+)`));
-      resolve7(match ? match[1].trim() : void 0);
+      resolve8(match ? match[1].trim() : void 0);
     });
   });
 }
@@ -1032,22 +1036,11 @@ function isOld(dir) {
   }
 }
 
-// src/launcher/main.ts
+// src/launcher/status.ts
+var import_fs8 = require("fs");
+var path8 = __toESM(require("path"));
 var pluginRoot = () => path8.resolve(__dirname, "..");
 var manifestFile = () => path8.join(pluginRoot(), "server-manifest.json");
-function serverArgs(resolved) {
-  const args = ["--config", resolved.config.configFile];
-  if (resolved.project) args.push("--project", resolved.project.file);
-  if (resolved.rules) args.push("--rules", resolved.rules.file);
-  if (resolved.workspace) args.push("--workspace", resolved.workspace);
-  args.push("--activity-log", "--tool-list", "full");
-  if (resolved.readOnly) args.push("--read-only");
-  return args;
-}
-var LastServerWithoutReadOnly = "0.23.1";
-function supportsReadOnly(version) {
-  return version ? compareVersions(version, LastServerWithoutReadOnly) > 0 : void 0;
-}
 function discoveryOptions(env, cwd = process.cwd()) {
   let fnoStudio;
   try {
@@ -1063,6 +1056,116 @@ function discoveryOptions(env, cwd = process.cwd()) {
     pluginStateFile: fnoStudio && path8.join(fnoStudio, "configs", "environments.json"),
     desktop: isDesktopHost(env)
   };
+}
+function pluginVersion() {
+  for (const file of [path8.join(pluginRoot(), ".claude-plugin", "plugin.json"), path8.join(pluginRoot(), "manifest.json")]) {
+    try {
+      return JSON.parse((0, import_fs8.readFileSync)(file, "utf8")).version;
+    } catch {
+    }
+  }
+  return void 0;
+}
+var lastStartFile = (env) => path8.join(cacheRoot(env), "last-start.json");
+function recordStart(env, resolved, exe, version) {
+  try {
+    (0, import_fs8.mkdirSync)(cacheRoot(env), { recursive: true });
+    (0, import_fs8.writeFileSync)(lastStartFile(env), JSON.stringify({
+      time: (/* @__PURE__ */ new Date()).toISOString(),
+      projectDir: resolved.projectDir,
+      config: resolved.config.configFile,
+      configSource: resolved.config.source,
+      project: resolved.project?.file,
+      rules: resolved.rules?.file,
+      server: exe,
+      serverVersion: version,
+      readOnly: resolved.readOnly
+    }, null, 2));
+  } catch {
+  }
+}
+function lastStart(env) {
+  try {
+    return JSON.parse((0, import_fs8.readFileSync)(lastStartFile(env), "utf8"));
+  } catch {
+    return void 0;
+  }
+}
+function serverStatus(manifest, env) {
+  if (env.XPP_SERVER_EXE?.trim()) {
+    return { exe: env.XPP_SERVER_EXE.trim(), source: "XPP_SERVER_EXE", exists: (0, import_fs8.existsSync)(env.XPP_SERVER_EXE.trim()) };
+  }
+  let cached2;
+  try {
+    cached2 = cachedServer(cacheRoot(env), manifest);
+  } catch {
+    cached2 = void 0;
+  }
+  return cached2 ? { version: manifest.version, exe: cached2, source: "cache" } : { version: manifest.version, source: `not downloaded yet: downloaded from ${manifest.url} and SHA-256 checked on the first start` };
+}
+async function statusReport(env, cwd = process.cwd()) {
+  const options = discoveryOptions(env, cwd);
+  const plugin = pluginOptions(env);
+  const result = {
+    plugin: pluginVersion(),
+    projectDir: options.desktop ? "none (Claude Desktop)" : projectDirectory(options),
+    mode: options.desktop && env.FNO_STUDIO_ALLOW_CHANGES === void 0 ? "set in the F&O Studio extension (lastStart readOnly shows it)" : plugin.allowChanges ? "changes allowed (option allowChanges)" : "read-only (turn on Allow changes, option allowChanges, to make changes)"
+  };
+  let ok = true;
+  const fail = (key, err) => {
+    ok = false;
+    result[key] = { error: err.message, hint: err.hint };
+  };
+  try {
+    result.config = await resolveConfig(plugin, options);
+  } catch (err) {
+    fail("config", err);
+  }
+  try {
+    result.project = resolveProject(plugin, options) ?? "none (the server starts without a project; xpp_select_project picks one)";
+  } catch (err) {
+    fail("project", err);
+  }
+  try {
+    result.rules = resolveRules(plugin, options) ?? "none";
+  } catch (err) {
+    fail("rules", err);
+  }
+  try {
+    result.server = serverStatus(loadManifest(manifestFile()), env);
+  } catch (err) {
+    fail("server", err);
+  }
+  try {
+    result.lastStart = lastStart(env) ?? "the metadata MCP server has not started yet";
+  } catch (err) {
+    fail("lastStart", err);
+  }
+  return { ok, result };
+}
+function formatStatus(result) {
+  return Object.entries(result).map(([key, value]) => `${key.padEnd(11)} ${format(value)}`).join("\n");
+}
+function format(value) {
+  if (value && typeof value === "object") {
+    return Object.entries(value).filter(([, v]) => v !== void 0).map(([k, v]) => `${k}: ${v}`).join(" | ");
+  }
+  return String(value ?? "");
+}
+
+// src/launcher/main.ts
+function serverArgs(resolved) {
+  const args = ["--config", resolved.config.configFile];
+  if (resolved.project) args.push("--project", resolved.project.file);
+  if (resolved.rules) args.push("--rules", resolved.rules.file);
+  if (resolved.workspace) args.push("--workspace", resolved.workspace);
+  args.push("--activity-log", "--tool-list", "full");
+  if (resolved.readOnly) args.push("--read-only");
+  return args;
+}
+var LastServerWithoutReadOnly = "0.23.1";
+function supportsReadOnly(version) {
+  return version ? compareVersions(version, LastServerWithoutReadOnly) > 0 : void 0;
 }
 async function serve(env, log) {
   if (process.platform !== "win32") {
@@ -1080,7 +1183,7 @@ async function serve(env, log) {
     log("XPP_SERVER_EXE: started with --read-only; a server of version " + LastServerWithoutReadOnly + " or older ignores it.");
   }
   log(`server ${server.version ?? ""} (${server.source}) | config ${resolved.config.configFile} (${resolved.config.source}) | mode ${resolved.readOnly ? "read-only" : "changes allowed"} | project ${resolved.project ? `${resolved.project.file} (${resolved.project.source})` : "none"} | rules ${resolved.rules?.file ?? "none"}`);
-  recordStart(env, resolved, server.exe);
+  recordStart(env, resolved, server.exe, server.version);
   const child = (0, import_child_process3.spawn)(server.exe, serverArgs(resolved), { stdio: "inherit", windowsHide: true });
   const stop = () => {
     if (child.exitCode === null && !child.killed) child.kill();
@@ -1092,106 +1195,13 @@ async function serve(env, log) {
       process.exit(1);
     });
   }
-  return new Promise((resolve7) => {
+  return new Promise((resolve8) => {
     child.on("error", (err) => {
       log(`Server not started: ${err.message}`);
-      resolve7(1);
+      resolve8(1);
     });
-    child.on("exit", (code, signal) => resolve7(code ?? (signal ? 1 : 0)));
+    child.on("exit", (code, signal) => resolve8(code ?? (signal ? 1 : 0)));
   });
-}
-function pluginVersion() {
-  for (const file of [path8.join(pluginRoot(), ".claude-plugin", "plugin.json"), path8.join(pluginRoot(), "manifest.json")]) {
-    try {
-      return JSON.parse((0, import_fs8.readFileSync)(file, "utf8")).version;
-    } catch {
-    }
-  }
-  return void 0;
-}
-var lastStartFile = (env) => path8.join(cacheRoot(env), "last-start.json");
-function recordStart(env, resolved, exe) {
-  try {
-    (0, import_fs8.mkdirSync)(cacheRoot(env), { recursive: true });
-    (0, import_fs8.writeFileSync)(lastStartFile(env), JSON.stringify({
-      time: (/* @__PURE__ */ new Date()).toISOString(),
-      projectDir: resolved.projectDir,
-      config: resolved.config.configFile,
-      configSource: resolved.config.source,
-      project: resolved.project?.file,
-      rules: resolved.rules?.file,
-      server: exe,
-      readOnly: resolved.readOnly
-    }, null, 2));
-  } catch {
-  }
-}
-function lastStart(env) {
-  try {
-    return JSON.parse((0, import_fs8.readFileSync)(lastStartFile(env), "utf8"));
-  } catch {
-    return void 0;
-  }
-}
-async function status(env, json) {
-  const options = discoveryOptions(env);
-  const plugin = pluginOptions(env);
-  const result = {
-    plugin: pluginVersion(),
-    projectDir: projectDirectory(options),
-    mode: plugin.allowChanges ? "changes allowed (option allowChanges)" : "read-only (turn on Allow changes, option allowChanges, to make changes)"
-  };
-  let ok = true;
-  const attempt = (key, f) => {
-    try {
-      return f();
-    } catch (err) {
-      ok = false;
-      result[key] = { error: err.message, hint: err.hint };
-      return void 0;
-    }
-  };
-  try {
-    result.config = await resolveConfig(plugin, options);
-  } catch (err) {
-    ok = false;
-    result.config = { error: err.message, hint: err.hint };
-  }
-  const project = attempt("project", () => resolveProject(plugin, options));
-  if (!result.project) result.project = project ?? "none (the server starts without a project; xpp_select_project picks one)";
-  const rules = attempt("rules", () => resolveRules(plugin, options));
-  if (!result.rules) result.rules = rules ?? "none";
-  const manifest = attempt("server", () => loadManifest(manifestFile()));
-  if (manifest) result.server = serverStatus(manifest, env);
-  const last = attempt("lastStart", () => lastStart(env));
-  if (!result.lastStart) result.lastStart = last ?? "the MCP server has not started yet";
-  if (json) {
-    process.stdout.write(JSON.stringify(result, null, 2) + "\n");
-  } else {
-    for (const [key, value] of Object.entries(result)) {
-      process.stdout.write(`${key.padEnd(11)} ${format(value)}
-`);
-    }
-  }
-  return ok ? 0 : 1;
-}
-function serverStatus(manifest, env) {
-  if (env.XPP_SERVER_EXE?.trim()) {
-    return { exe: env.XPP_SERVER_EXE.trim(), source: "XPP_SERVER_EXE", exists: (0, import_fs8.existsSync)(env.XPP_SERVER_EXE.trim()) };
-  }
-  let cached2;
-  try {
-    cached2 = cachedServer(cacheRoot(env), manifest);
-  } catch {
-    cached2 = void 0;
-  }
-  return cached2 ? { version: manifest.version, exe: cached2, source: "cache" } : { version: manifest.version, source: `not downloaded yet: downloaded from ${manifest.url} and SHA-256 checked on the first start` };
-}
-function format(value) {
-  if (value && typeof value === "object") {
-    return Object.entries(value).filter(([, v]) => v !== void 0).map(([k, v]) => `${k}: ${v}`).join(" | ");
-  }
-  return String(value ?? "");
 }
 async function configList() {
   const active = await readRegistryValue2("CurrentMetadataConfig");
@@ -1201,7 +1211,7 @@ async function configList() {
     return 1;
   }
   for (const c of configs.slice(0, 50)) {
-    const mark = active && path8.resolve(active).toLowerCase() === path8.resolve(c.configFile).toLowerCase() ? "*" : " ";
+    const mark = active && path9.resolve(active).toLowerCase() === path9.resolve(c.configFile).toLowerCase() ? "*" : " ";
     process.stdout.write(`${mark} ${c.name} ${c.applicationVersion}  org ${c.org}  ${c.configFile}
 `);
   }
@@ -1230,12 +1240,12 @@ function projectList(env) {
   process.stdout.write('* = the project the server starts with. Choose one with the plugin option "project" or XPP_PROJECT.\n');
   return 0;
 }
-var Usage = `fno-studio: F&O Studio for Claude Code
+var Usage = `F&O Studio launcher: node <plugin>/launcher/launcher.js <command>
 
-  fno-studio status [--json]   configuration, project, rules, mode and server the MCP server starts with
-  fno-studio config            metadata configurations on this machine
-  fno-studio project           X++ projects (*.rnrproj) under the project folder
-  launcher.js serve            run the F&O Studio MCP server over stdio (used by .mcp.json)
+  status [--json]   configuration, project, rules, mode and server the MCP server starts with (the fno_status tool shows the same)
+  config            metadata configurations on this machine
+  project           X++ projects (*.rnrproj) under the project folder
+  serve             run the F&O Studio MCP server over stdio (used by .mcp.json)
 `;
 async function main(argv, env = process.env, log = stderrLog) {
   const [command = "serve", ...rest] = argv;
@@ -1243,8 +1253,11 @@ async function main(argv, env = process.env, log = stderrLog) {
     switch (command) {
       case "serve":
         return await serve(env, log);
-      case "status":
-        return await status(env, rest.includes("--json"));
+      case "status": {
+        const { ok, result } = await statusReport(env);
+        process.stdout.write((rest.includes("--json") ? JSON.stringify(result, null, 2) : formatStatus(result)) + "\n");
+        return ok ? 0 : 1;
+      }
       case "config":
         return await configList();
       case "project":
@@ -1296,6 +1309,7 @@ if (require.main === module) {
   folderVersion,
   foldersConfigName,
   foldersConfiguration,
+  formatStatus,
   installServer,
   isDesktopHost,
   isFoldersOnly,
@@ -1304,9 +1318,12 @@ if (require.main === module) {
   manifestFile,
   pluginActiveConfig,
   pluginOptions,
+  pluginRoot,
+  pluginVersion,
   projectDirectory,
   pruneServers,
   readZip,
+  recordStart,
   resolveAll,
   resolveConfig,
   resolveProject,
@@ -1315,6 +1332,7 @@ if (require.main === module) {
   serverArgs,
   serverFolder,
   sha256,
+  statusReport,
   supportsReadOnly,
   writeFoldersConfig,
   xppConfigFolder

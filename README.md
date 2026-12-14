@@ -24,21 +24,20 @@ it; F&O Studio answers from the metadata, the ERP MCP server from the live appli
 
 ## Install
 
-**Claude Desktop** (chat and Cowork on Windows): download `fno-studio-<version>.mcpb` from the releases and open it
-(or Settings > Extensions > Install extension), then fill in the settings. To work with an environment (connect, deploy,
-tests, data), also install `fno-cloud-<version>.mcpb` (an extension holds one MCP server, so the cloud tools are a second
-extension); with only metadata folders you don't need it. Optionally upload `skills/xpp.zip` under Customize > Skills.
-Claude Desktop ships its own Node.js; nothing else to install.
+The same plugin serves three surfaces; each loads a different part of it:
 
-**Claude Code** (Claude Code 2.1.275 or later):
+| Surface | How you install | What loads |
+|---|---|---|
+| **Claude Code** 2.1.275+ (terminal, IDE, desktop Code tab) | `/plugin marketplace add nazmolla/D365FO-for-Claude`, then `/plugin install fno-studio@fno-studio` | everything: both MCP servers, 25 agents, skills; options prompted (`/plugin` > configure) |
+| **Cowork in Claude Desktop** | Customize > Plugins > Add > **Add marketplace** `nazmolla/D365FO-for-Claude`, then add **fno-studio** | both MCP servers (local: only in a Cowork session on your computer), agents, skills. Cowork doesn't prompt for options: the defaults apply (read-only, no business data, configuration from the connected environment or Visual Studio's) |
+| **Claude Desktop chat** | the `.mcpb` extensions from the releases: `fno-studio-<version>.mcpb` (and `fno-cloud-<version>.mcpb` for environment work), opened or installed under Settings > Extensions; optionally `skills/xpp.zip` under Customize > Skills | chat skips a plugin's local MCP servers and agents (only its skills load), so the extensions bring the two servers, with their own settings |
 
-```
-/plugin marketplace add nazmolla/D365FO-for-Claude
-/plugin install fno-studio@fno-studio
-```
+A plugin added in claude.ai/Desktop is saved to your account and also syncs to Claude Code (`/reload-plugins`).
 
-Claude Code runs the plugin's server with `node`: Node.js 20 or later must be on `PATH` (the native Claude Code installer
-does not provide it; an npm install of Claude Code already has it).
+Requirements: Windows; **Node.js 20 or later on `PATH`** for the plugin's servers in Claude Code and Cowork (the native
+Claude Code installer doesn't bring it; whether Cowork uses Desktop's own Node for plugin servers is not verified, so
+install it); the `.mcpb` extensions run on the Node.js that ships with Claude Desktop. For the environment tools: the
+**Azure CLI, signed in** (`az login` in your own terminal, see [Sign-in](#sign-in)).
 
 ## Two ways to start
 
@@ -70,7 +69,7 @@ only, with your permission, never in production.
 docs/                     design docs 01-08 and the implementation plan
 upstream/xpp-vscode/      git submodule: F&O Studio (core, server tools, agent definitions)
 .claude-plugin/           marketplace "fno-studio"
-plugins/fno-studio/       the Claude Code plugin: manifest, .mcp.json, launcher and fno-cloud bundles, agents, skills, bin/fno-studio
+plugins/fno-studio/       the plugin (Claude Code, Cowork): manifest, .mcp.json, launcher and fno-cloud bundles, agents, skills (no bin/: claude.ai and Cowork refuse it)
 desktop/                  Claude Desktop: manifest.json (fno-studio .mcpb), fno-cloud/manifest.json (fno-cloud .mcpb), skills/xpp (generated), build.js
 src/shared/               what the launcher and fno-cloud share (folders-only mode, host)
 src/launcher/             launcher sources (bundled into plugins/fno-studio/launcher/launcher.js)
@@ -88,12 +87,13 @@ claude --plugin-dir ./plugins/fno-studio
 The MCP server `fno-studio` starts `node launcher/launcher.js serve`, which resolves the metadata (see above), the
 project (option `project`, `XPP_PROJECT`, or the first `*.rnrproj` in the folder) and the team rules
 (`.xpp/agent-rules.md`), downloads the pinned F&O Studio server release on first use (SHA-256 checked) into
-`%LOCALAPPDATA%\fno-studio\server`, and starts it. `fno-studio status` shows what it resolved and the mode.
+`%LOCALAPPDATA%\fno-studio\server`, and starts it. The fno-cloud tool `fno_status` shows what it resolved, the mode,
+the server version and the Azure CLI account; in a terminal, `node <plugin folder>/launcher/launcher.js status` shows the same.
 
 ## Environment tools (fno-cloud)
 
 The second MCP server, `fno-cloud` (`node cloud/cloud.js`), works on the environment, not the metadata:
-`xpp_sign_in`, `xpp_sign_out`, `xpp_environments`, `xpp_select_environment`, `xpp_environment_status`,
+`fno_status`, `xpp_environments`, `xpp_select_environment`, `xpp_environment_status`,
 `xpp_connect_environment` (sets this machine up for a unified developer environment: metadata download, cross-reference
 restore, configuration), `xpp_deploy`, `xpp_run_tests`, `fno_operation_status`, and, only with the plugin option
 `allowData`, `xpp_request_database_credentials`, `xpp_query_data` (read-only SELECT) and `xpp_reconcile_data`. Long
@@ -106,21 +106,17 @@ active configuration (registry `CurrentMetadataConfig`) unless `xpp_connect_envi
 
 ## Sign-in
 
-You sign in **only in the browser**: `xpp_sign_in` opens Microsoft's sign-in page (authorization code with PKCE, loopback
-redirect `http://localhost`, MSAL Node); afterwards tokens refresh silently from a cache protected with Windows DPAPI in
-`%LOCALAPPDATA%\fno-studio\auth`. The plugin never asks for a password, code or token, never uses device code or
-username/password, and never runs `az login`. Without a client ID it uses an Azure CLI sign-in you made yourself
-(`az account show` must succeed).
+The environment tools use **your own Azure CLI sign-in**: run `az login` once in a terminal (you sign in in your
+browser). fno-cloud gets tokens with `az account get-access-token --resource <environment>` (the account and tenant of
+your az sign-in) and keeps them in memory only, until shortly before they expire. No tool ever signs in, signs out or
+opens a browser: when az is missing or not signed in, the tools answer `NOT SIGNED IN` and tell you to run `az login`.
+The plugin never asks for a password, code or token. `fno_status` shows the account (never a token).
 
-The browser sign-in needs a Microsoft Entra **app registration** (plugin options `clientId` and `tenant`):
+Just-in-time database credentials (`xpp_request_database_credentials`, with `allowData`) are kept in fno-cloud's memory
+only, never on disk: after Claude restarts the MCP servers, request them again.
 
-1. Entra admin center > App registrations > New registration: any name, accounts in this organizational directory.
-2. Authentication > Add a platform > Mobile and desktop applications: redirect URI `http://localhost`. Allow public client flows: Yes.
-3. API permissions > Add > Dynamics CRM > Delegated > `user_impersonation` (grant admin consent if your tenant requires it).
-4. Put the Application (client) ID in the plugin option `clientId` and the tenant ID or domain in `tenant` (`/plugin` > fno-studio > configure).
-
-Whether the plugin should ship a publisher-registered multi-tenant client ID instead is an open decision (see
-[docs/03](docs/03-cloud-layer.md#sign-in-client-id-open-decision)).
+Deferred: a sign-in of the plugin's own (an own or multi-tenant app registration) is a later decision
+([docs/03](docs/03-cloud-layer.md#sign-in)).
 
 ## Development
 
@@ -148,13 +144,13 @@ npm run check
 ## Requirements
 
 Windows; a D365FO unified developer environment's downloaded metadata or a cloud-hosted/VHD environment; Claude
-Desktop, or Claude Code with Node.js 20+ on `PATH`.
+Desktop, or Claude Code with Node.js 20+ on `PATH`; for the environment tools the Azure CLI, signed in.
 
 ## Rules
 
 Microsoft D365FO assemblies, DebuggerProxy and vsdbg are never redistributed. Metadata is read and changed only through
-the metadata API. Changes need the user's permission and never run against production. Sign-in happens only in the
-browser.
+the metadata API. Changes need the user's permission and never run against production. Sign-in is the user's own Azure
+CLI sign-in; no tool signs in.
 
 ## License
 

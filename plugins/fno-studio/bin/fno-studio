@@ -1,4 +1,0 @@
-#!/bin/sh
-# F&O Studio CLI: fno-studio status | config | project | help
-if [ "$#" -eq 0 ]; then set -- help; fi
-exec node "$(dirname "$0")/../launcher/launcher.js" "$@"

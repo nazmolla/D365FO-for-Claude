@@ -1,5 +1,6 @@
 {
   "name": "fno-studio",
+  "displayName": "F&O Studio",
   "version": "0.1.0",
   "description": "Dynamics 365 Finance & Operations for functional consultants and developers: explain standard processes, security and licenses, data questions, tests and reconciliations from the application's metadata. Read-only by default; deploy, tests and environment setup with the cloud tools. No Visual Studio or VS Code needed.",
   "author": {
@@ -9,7 +10,14 @@
   "homepage": "https://github.com/nazmolla/D365FO-for-Claude",
   "repository": "https://github.com/nazmolla/D365FO-for-Claude",
   "license": "Apache-2.0",
-  "keywords": ["dynamics365", "finance-operations", "x++", "d365fo", "erp", "functional-consultant"],
+  "keywords": [
+    "dynamics365",
+    "finance-operations",
+    "x++",
+    "d365fo",
+    "erp",
+    "functional-consultant"
+  ],
   "userConfig": {
     "packagesFolder": {
       "type": "string",
@@ -58,18 +66,6 @@
       "title": "Allow changes",
       "description": "Off (default): read-only, Claude reads and explains but creates, changes, deletes, builds and packages nothing. On: the change tools are available (custom models only, with your permission).",
       "default": false
-    },
-    "clientId": {
-      "type": "string",
-      "title": "Sign-in app (client) ID",
-      "description": "Microsoft Entra application (client) ID of a public client app registration (redirect URI http://localhost, delegated permission Dynamics CRM user_impersonation) for the browser sign-in of the cloud tools. Empty: only an Azure CLI sign-in you made yourself is used. See the README, \"Sign-in\".",
-      "default": ""
-    },
-    "tenant": {
-      "type": "string",
-      "title": "Tenant",
-      "description": "Microsoft Entra tenant ID or domain (contoso.onmicrosoft.com) to sign in to. Empty: any work or school account (organizations).",
-      "default": ""
     },
     "allowData": {
       "type": "boolean",

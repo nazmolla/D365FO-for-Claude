@@ -25,14 +25,12 @@ export class CloudError extends Error {
 }
 
 export const Next = {
-    signIn: 'Call xpp_sign_in; the user completes the sign-in in the browser window it opens (never in the chat), then run this again.',
     connect: 'Call xpp_environments to see the environments on this machine, then xpp_select_environment or xpp_connect_environment (or set the plugin option "config").',
     credentials: 'Call xpp_request_database_credentials (reason, role Reader), then run this again.',
     status: 'Call xpp_environment_status; wait until it answers READY, never start another deploy or sync meanwhile.',
 };
 
 export const noEnvironment = (detail = 'No D365FO environment is connected for F&O Studio.') => new CloudError('NO ENVIRONMENT', detail, Next.connect);
-export const notSignedIn = (resource: string) => new CloudError('NOT SIGNED IN', `No sign-in for ${resource}.`, Next.signIn);
 export const notAvailable = (what: string) => new CloudError('NOT AVAILABLE',
     `${what} needs a connected environment; this session runs in folders-only mode (metadata folders, no environment).`,
     'Tell the user. The metadata tools (fno-studio) work from the folders. To work against an environment, the user clears the '

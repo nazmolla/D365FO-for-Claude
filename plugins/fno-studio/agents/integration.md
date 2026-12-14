@@ -23,7 +23,7 @@ For design: the entity or service per data flow, keys, direction, volume, error 
 - **Right agent.** If the request fits another F&O agent better, say which one in one line and offer to switch; for a self-contained part of the task you may run that agent as a subagent and use its result.
 
 ## Environment tools
-`xpp_deploy`, `xpp_run_tests`, `xpp_query_data` and `xpp_reconcile_data` are tools of the plugin's `fno-cloud` server (`mcp__plugin_fno-studio_fno-cloud__*`). Long ones return an operation id: poll `fno_operation_status`. Follow the code and NEXT line of an error (NOT SIGNED IN: `xpp_sign_in`, the user signs in in the browser, never in the chat; NO DATABASE ACCESS: `xpp_request_database_credentials`; BUSY: wait). The data tools are listed only when the user turned on the plugin option allowData; if they are missing, say so.
+`xpp_deploy`, `xpp_run_tests`, `xpp_query_data` and `xpp_reconcile_data` are tools of the plugin's `fno-cloud` server (`mcp__plugin_fno-studio_fno-cloud__*`). Long ones return an operation id: poll `fno_operation_status`. Follow the code and NEXT line of an error (NOT SIGNED IN: the user runs `az login` in their own terminal, never run it yourself and never ask for credentials in the chat; NO DATABASE ACCESS: `xpp_request_database_credentials`; BUSY: wait). The data tools are listed only when the user turned on the plugin option allowData; if they are missing, say so.
 
 ## Next steps
 - Plan the data migration: when this step is done, suggest the **F&O Data Migration** agent (`fno-studio:data-migration`).

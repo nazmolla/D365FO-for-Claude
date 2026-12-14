@@ -1,24 +1,18 @@
 import { spawn } from 'child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import * as path from 'path';
 import { compareVersions, listConfigurations, readRegistryValue } from '../../upstream/xpp-vscode/core/src/environment/discovery';
-import {
-    DiscoveryOptions, findProjects, pluginOptions, projectDirectory, Resolved, resolveAll, resolveConfig, resolveProject, resolveRules,
-} from './discovery';
-import { cacheRoot, cachedServer, ensureServer, loadManifest, ServerManifest } from './install';
+import { findProjects, pluginOptions, projectDirectory, Resolved, resolveAll, resolveProject } from './discovery';
+import { ensureServer, loadManifest } from './install';
+import { discoveryOptions, formatStatus, manifestFile, recordStart, statusReport } from './status';
 import { LauncherError, Log, stderrLog } from './log';
-import { isDesktopHost } from '../shared/mode';
 
 export * from './discovery';
 export * from './folders';
 export * from './install';
 export * from './zip';
+export * from './status';
 export { LauncherError } from './log';
 export { isDesktopHost, isFoldersOnly } from '../shared/mode';
-
-/** The plugin root: the launcher bundle lives in <plugin>/launcher. */
-const pluginRoot = () => path.resolve(__dirname, '..');
-export const manifestFile = () => path.join(pluginRoot(), 'server-manifest.json');
 
 /**
  * Arguments for XppVsCode.Server.exe. Never --allow-data: the MCP server the model drives gets no business data.
@@ -41,22 +35,6 @@ export function supportsReadOnly(version: string | undefined): boolean | undefin
     return version ? compareVersions(version, LastServerWithoutReadOnly) > 0 : undefined;
 }
 
-export function discoveryOptions(env: NodeJS.ProcessEnv, cwd = process.cwd()): DiscoveryOptions {
-    let fnoStudio: string | undefined;
-    try {
-        fnoStudio = cacheRoot(env);
-    } catch {
-        fnoStudio = undefined;
-    }
-    return {
-        env, cwd,
-        localConfigFolder: fnoStudio && path.join(fnoStudio, 'config'),
-        configsFolder: fnoStudio && path.join(fnoStudio, 'configs'),
-        pluginStateFile: fnoStudio && path.join(fnoStudio, 'configs', 'environments.json'),
-        desktop: isDesktopHost(env),
-    };
-}
-
 /** Starts the server as this process's MCP server: stdio passed straight through, exit code forwarded. */
 async function serve(env: NodeJS.ProcessEnv, log: Log): Promise<number> {
     if (process.platform !== 'win32') {
@@ -73,7 +51,7 @@ async function serve(env: NodeJS.ProcessEnv, log: Log): Promise<number> {
     }
     log(`server ${server.version ?? ''} (${server.source}) | config ${resolved.config.configFile} (${resolved.config.source}) | `
         + `mode ${resolved.readOnly ? 'read-only' : 'changes allowed'} | project ${resolved.project ? `${resolved.project.file} (${resolved.project.source})` : 'none'} | rules ${resolved.rules?.file ?? 'none'}`);
-    recordStart(env, resolved, server.exe);
+    recordStart(env, resolved, server.exe, server.version);
     const child = spawn(server.exe, serverArgs(resolved), { stdio: 'inherit', windowsHide: true });
     const stop = () => {
         if (child.exitCode === null && !child.killed) child.kill();
@@ -92,106 +70,6 @@ async function serve(env: NodeJS.ProcessEnv, log: Log): Promise<number> {
         });
         child.on('exit', (code, signal) => resolve(code ?? (signal ? 1 : 0)));
     });
-}
-
-/** The plugin's version (Claude Code), or the bundle's (Claude Desktop .mcpb: manifest.json). */
-function pluginVersion(): string | undefined {
-    for (const file of [path.join(pluginRoot(), '.claude-plugin', 'plugin.json'), path.join(pluginRoot(), 'manifest.json')]) {
-        try {
-            return JSON.parse(readFileSync(file, 'utf8')).version;
-        } catch {
-            // next
-        }
-    }
-    return undefined;
-}
-
-const lastStartFile = (env: NodeJS.ProcessEnv) => path.join(cacheRoot(env), 'last-start.json');
-
-/**
- * What the MCP server last started with. The CLI runs in Claude's shell, which doesn't get the plugin options, so
- * `status` shows this next to its own resolution.
- */
-function recordStart(env: NodeJS.ProcessEnv, resolved: Resolved, exe: string): void {
-    try {
-        mkdirSync(cacheRoot(env), { recursive: true });
-        writeFileSync(lastStartFile(env), JSON.stringify({
-            time: new Date().toISOString(), projectDir: resolved.projectDir, config: resolved.config.configFile, configSource: resolved.config.source,
-            project: resolved.project?.file, rules: resolved.rules?.file, server: exe, readOnly: resolved.readOnly,
-        }, null, 2));
-    } catch {
-        // informational only
-    }
-}
-
-function lastStart(env: NodeJS.ProcessEnv): unknown {
-    try {
-        return JSON.parse(readFileSync(lastStartFile(env), 'utf8'));
-    } catch {
-        return undefined;
-    }
-}
-
-async function status(env: NodeJS.ProcessEnv, json: boolean): Promise<number> {
-    const options = discoveryOptions(env);
-    const plugin = pluginOptions(env);
-    const result: Record<string, unknown> = {
-        plugin: pluginVersion(), projectDir: projectDirectory(options),
-        mode: plugin.allowChanges ? 'changes allowed (option allowChanges)' : 'read-only (turn on Allow changes, option allowChanges, to make changes)',
-    };
-    let ok = true;
-    const attempt = <T>(key: string, f: () => T) => {
-        try {
-            return f();
-        } catch (err) {
-            ok = false;
-            result[key] = { error: (err as Error).message, hint: (err as LauncherError).hint };
-            return undefined;
-        }
-    };
-    try {
-        result.config = await resolveConfig(plugin, options);
-    } catch (err) {
-        ok = false;
-        result.config = { error: (err as Error).message, hint: (err as LauncherError).hint };
-    }
-    const project = attempt('project', () => resolveProject(plugin, options));
-    if (!result.project) result.project = project ?? 'none (the server starts without a project; xpp_select_project picks one)';
-    const rules = attempt('rules', () => resolveRules(plugin, options));
-    if (!result.rules) result.rules = rules ?? 'none';
-    const manifest = attempt('server', () => loadManifest(manifestFile()));
-    if (manifest) result.server = serverStatus(manifest, env);
-    const last = attempt('lastStart', () => lastStart(env));
-    if (!result.lastStart) result.lastStart = last ?? 'the MCP server has not started yet';
-    if (json) {
-        process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-    } else {
-        for (const [key, value] of Object.entries(result)) {
-            process.stdout.write(`${key.padEnd(11)} ${format(value)}\n`);
-        }
-    }
-    return ok ? 0 : 1;
-}
-
-function serverStatus(manifest: ServerManifest, env: NodeJS.ProcessEnv): Record<string, unknown> {
-    if (env.XPP_SERVER_EXE?.trim()) {
-        return { exe: env.XPP_SERVER_EXE.trim(), source: 'XPP_SERVER_EXE', exists: existsSync(env.XPP_SERVER_EXE.trim()) };
-    }
-    let cached: string | undefined;
-    try {
-        cached = cachedServer(cacheRoot(env), manifest);
-    } catch {
-        cached = undefined;
-    }
-    return cached ? { version: manifest.version, exe: cached, source: 'cache' }
-        : { version: manifest.version, source: `not downloaded yet: downloaded from ${manifest.url} and SHA-256 checked on the first start` };
-}
-
-function format(value: unknown): string {
-    if (value && typeof value === 'object') {
-        return Object.entries(value as Record<string, unknown>).filter(([, v]) => v !== undefined).map(([k, v]) => `${k}: ${v}`).join(' | ');
-    }
-    return String(value ?? '');
 }
 
 async function configList(): Promise<number> {
@@ -227,12 +105,12 @@ function projectList(env: NodeJS.ProcessEnv): number {
     return 0;
 }
 
-const Usage = `fno-studio: F&O Studio for Claude Code
+const Usage = `F&O Studio launcher: node <plugin>/launcher/launcher.js <command>
 
-  fno-studio status [--json]   configuration, project, rules, mode and server the MCP server starts with
-  fno-studio config            metadata configurations on this machine
-  fno-studio project           X++ projects (*.rnrproj) under the project folder
-  launcher.js serve            run the F&O Studio MCP server over stdio (used by .mcp.json)
+  status [--json]   configuration, project, rules, mode and server the MCP server starts with (the fno_status tool shows the same)
+  config            metadata configurations on this machine
+  project           X++ projects (*.rnrproj) under the project folder
+  serve             run the F&O Studio MCP server over stdio (used by .mcp.json)
 `;
 
 export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env, log: Log = stderrLog): Promise<number> {
@@ -240,7 +118,11 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env,
     try {
         switch (command) {
             case 'serve': return await serve(env, log);
-            case 'status': return await status(env, rest.includes('--json'));
+            case 'status': {
+                const { ok, result } = await statusReport(env);
+                process.stdout.write((rest.includes('--json') ? JSON.stringify(result, null, 2) : formatStatus(result)) + '\n');
+                return ok ? 0 : 1;
+            }
             case 'config': return await configList();
             case 'project': return projectList(env);
             case 'help': case '--help': case '-h':

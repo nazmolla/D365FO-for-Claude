@@ -28,7 +28,7 @@ Claude Code (Windows)
      ├─ skills/          xpp (rules + guide topics → xpp_get_guide), fno-agents (routing), workflows later
      ├─ hooks/           production/permission guard, post-write validation
      ├─ monitors         debugger stop events, long-running operation progress
-     └─ bin/             fno-studio CLI (environment, project, auth status)
+     └─ (no bin/: Cowork refuses it; status is the fno_status tool and `node launcher/launcher.js status`)
 ```
 
 ## Decisions

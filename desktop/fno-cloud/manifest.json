@@ -3,8 +3,8 @@
   "name": "fno-cloud",
   "display_name": "F&O Studio Cloud",
   "version": "0.1.0",
-  "description": "Dynamics 365 Finance & Operations environment tools for F&O Studio: browser sign-in, connect a unified developer environment, deploy, tests and, when you turn it on, read-only business data.",
-  "long_description": "The environment half of F&O Studio for Claude Desktop, installed next to the **F&O Studio** extension (an extension holds one MCP server, so the cloud tools are a second one). It signs you in **only in the browser**, sets this machine up for a unified developer environment (metadata download, cross-reference database, configuration) and makes it the active environment for F&O Studio, deploys built packages with a database sync, runs SysTest classes and polls long operations. With **Allow business data** on it also lists read-only SQL tools (just-in-time Reader credentials, SELECT-only queries, BI reconciliation).\n\nDeploy, sync, tests and database credentials run only on unified developer environments, never production, and only with your permission. Visual Studio's active configuration is left alone unless you ask. Not needed when you start F&O Studio from metadata folders only: then these tools answer NOT AVAILABLE.\n\nThe F&O Studio server it uses for data queries is downloaded from the F&O Studio GitHub release on first use and checked against its SHA-256.",
+  "description": "Dynamics 365 Finance & Operations environment tools for F&O Studio: status and sign-in check (Azure CLI), connect a unified developer environment, deploy, tests and, when you turn it on, read-only business data.",
+  "long_description": "The environment half of F&O Studio for Claude Desktop, installed next to the **F&O Studio** extension (an extension holds one MCP server, so the cloud tools are a second one). It uses **your own Azure CLI sign-in** (run `az login` in a terminal once; you sign in in your browser) and never signs in by itself. It sets this machine up for a unified developer environment (metadata download, cross-reference database, configuration) and makes it the active environment for F&O Studio, deploys built packages with a database sync, runs SysTest classes and polls long operations. With **Allow business data** on it also lists read-only SQL tools (just-in-time Reader credentials, kept in memory only and requested again after a restart; SELECT-only queries; BI reconciliation). **fno_status** shows the account, configuration, project, mode and server version.\n\nDeploy, sync, tests and database credentials run only on unified developer environments, never production, and only with your permission. Visual Studio's active configuration is left alone unless you ask. Not needed when you start F&O Studio from metadata folders only: then these tools answer NOT AVAILABLE.\n\nThe F&O Studio server it uses for data queries is downloaded from the F&O Studio GitHub release on first use and checked against its SHA-256.",
   "author": {
     "name": "Mohamed Nazmi",
     "url": "https://github.com/nazmolla"
@@ -38,8 +38,6 @@
         "FNO_STUDIO_PACKAGES": "${user_config.packagesFolder}",
         "FNO_STUDIO_CONFIG": "${user_config.config}",
         "FNO_STUDIO_PROJECT": "${user_config.project}",
-        "FNO_STUDIO_CLIENT_ID": "${user_config.clientId}",
-        "FNO_STUDIO_TENANT": "${user_config.tenant}",
         "FNO_STUDIO_ALLOW_DATA": "${user_config.allowData}"
       }
     }
@@ -53,20 +51,6 @@
     }
   },
   "user_config": {
-    "clientId": {
-      "type": "string",
-      "title": "Sign-in app (client) ID",
-      "description": "Microsoft Entra application (client) ID of a public client app registration (redirect URI http://localhost, delegated permission Dynamics CRM user_impersonation) for the browser sign-in. Empty: only an Azure CLI sign-in you made yourself is used.",
-      "required": false,
-      "default": ""
-    },
-    "tenant": {
-      "type": "string",
-      "title": "Tenant",
-      "description": "Microsoft Entra tenant ID or domain (contoso.onmicrosoft.com). Empty: any work or school account.",
-      "required": false,
-      "default": ""
-    },
     "allowData": {
       "type": "boolean",
       "title": "Allow business data (read-only SQL)",
@@ -95,12 +79,8 @@
   },
   "tools": [
     {
-      "name": "xpp_sign_in",
-      "description": "Signs the user in to Microsoft Entra ID for the D365FO environment (Dataverse) in the system BROWSER: opens a sign-in window that the user completes there."
-    },
-    {
-      "name": "xpp_sign_out",
-      "description": "Signs out of F&O Studio for Claude: removes the plugin's cached sign-in (tokens)."
+      "name": "fno_status",
+      "description": "Read-only health check of F&O Studio for Claude: plugin version, mode (read-only or changes allowed), the D365FO configuration, project, team rules and server version it resolves, what the metadata..."
     },
     {
       "name": "xpp_environments",
@@ -128,7 +108,7 @@
     },
     {
       "name": "fno_operation_status",
-      "description": "Status of a long fno-cloud operation (deploy, database sync, test run, environment setup, browser sign-in) by the operationId another tool returned: waits until it ends or waitSeconds pass (at most..."
+      "description": "Status of a long fno-cloud operation (deploy, database sync, test run, environment setup) by the operationId another tool returned: waits until it ends or waitSeconds pass (at most 60), then return..."
     }
   ],
   "tools_generated": true

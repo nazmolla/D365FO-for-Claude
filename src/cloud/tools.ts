@@ -13,11 +13,12 @@ import { checkUdeConnection, readUdeEnvironment } from '../../upstream/xpp-vscod
 import { NoTestsFound, runTests, TestRunResult } from '../../upstream/xpp-vscode/core/src/tests';
 import { pluginOptions, resolveProject } from '../launcher/discovery';
 import { isDesktopHost } from '../shared/mode';
-import { GlobalDiscovery, SignIn } from './auth';
+import { AzInstallHint, AzLoginHint, GlobalDiscovery, SignIn } from './auth';
+import { formatStatus, statusReport } from '../launcher/status';
 import { CredentialVault } from './credentials';
 import { DeployStates, modelsOf, packageOf, readProject, refuseNonSelect, selectPackages } from './devops';
 import { ActiveEnvironment, Environments } from './environments';
-import { CloudError, invalid, Next, notSignedIn } from './errors';
+import { CloudError, invalid, Next } from './errors';
 import { CallContext, Tool } from './mcp';
 import { CloudOptions } from './options';
 import { Operation, Operations } from './operations';
@@ -41,8 +42,8 @@ export interface CloudServices {
     prerequisites?: (serverExe: string, requiredFreeBytes: number) => Promise<PrerequisiteStatus[]>;
     /** How long a starting tool waits for its operation before returning the operation id (ms); 5 s by default. */
     startWaitMs?: number;
-    /** How long xpp_sign_in waits for the browser sign-in before returning the operation id (s); 50 by default. */
-    signInWaitSeconds?: number;
+    /** Replaces core's deployPackages (tests: core zips the package with PowerShell, which tests must not start). */
+    deployPackages?: typeof deployPackages;
     /** Poll interval of deploy/sync/test jobs (tests use a short one). */
     pollIntervalMs?: number;
 }
@@ -71,7 +72,7 @@ function buildTools(s: CloudServices): Tool[] {
     const dataverse = async (url: string): Promise<Dataverse> => {
         const token = await signIn.getToken(url, { interactive: false });
         if (!token) {
-            throw notSignedIn(url);
+            throw await signIn.notSignedIn(url);
         }
         return new Dataverse(url, `${url}/api/data/v9.2`, token);
     };
@@ -142,59 +143,46 @@ function buildTools(s: CloudServices): Tool[] {
 
     const tools: Tool[] = [
         {
-            name: 'xpp_sign_in',
-            title: 'Sign in (browser)',
-            description: 'Signs the user in to Microsoft Entra ID for the D365FO environment (Dataverse) in the system BROWSER: opens a sign-in '
-                + 'window that the user completes there. Call it when another fno-cloud tool answers NOT SIGNED IN, or when the user asks to sign in. '
-                + 'Never ask the user for a password, a code or a token in the chat. Returns the signed-in account (never a token); when the user '
-                + 'is still signing in after ~50 s it returns an operation id: call fno_operation_status with it. Afterwards tokens refresh silently. '
-                + 'Needs the plugin option clientId (an app registration); without it, an Azure CLI sign-in the user made on their own is used.',
+            name: 'fno_status',
+            title: 'F&O Studio status',
+            description: 'Read-only health check of F&O Studio for Claude: plugin version, mode (read-only or changes allowed), the D365FO '
+                + 'configuration, project, team rules and server version it resolves, what the metadata server last started with, whether business '
+                + 'data is on, and the Azure CLI sign-in (account and tenant; whether a token is available for the environment, never the token). '
+                + 'Call it first when something does not work, or when the user asks which environment, project or account is used. It never signs in: '
+                + 'when it reports NOT SIGNED IN, tell the user to run az login in their own terminal.',
             inputSchema: {
                 type: 'object',
-                properties: { environmentUrl: { type: 'string', description: 'Dataverse (https://org.crm.dynamics.com) or F&O URL to sign in to. Default: the active environment, else Dataverse discovery.' } },
+                properties: { environmentUrl: { type: 'string', description: 'Dataverse (https://org.crm.dynamics.com) or F&O URL to check a token for. Default: the active environment.' } },
                 additionalProperties: false,
             },
-            annotations: { readOnlyHint: false, openWorldHint: true },
-            run: async (args, context) => {
+            annotations: { readOnlyHint: true },
+            run: async args => {
+                const lines: string[] = [];
+                const status = await signIn.status();
+                lines.push(status.state === 'signed-in'
+                    ? `sign-in     Azure CLI: ${status.account.username}${status.account.tenantId ? ` (tenant ${status.account.tenantId})` : ''}`
+                    : status.state === 'missing' ? 'sign-in     NOT SIGNED IN: the Azure CLI (az) is not installed or not on PATH'
+                        : 'sign-in     NOT SIGNED IN: the Azure CLI is not signed in');
                 let resource = str(args.environmentUrl);
                 if (resource) {
                     const problem = validateDataverseUrl(resource);
                     if (problem) throw invalid(problem);
                     resource = await resolveDataverseUrl(resource);
                 } else {
-                    resource = (await active('Sign-in').catch(() => undefined))?.dataverseUrl ?? GlobalDiscovery;
+                    resource = (await active('Status').catch(() => undefined))?.dataverseUrl;
                 }
-                const running = operations.list().find(o => o.kind === 'sign-in' && o.state === 'running');
-                if (running) {
-                    await operations.wait(running.id, s.signInWaitSeconds ?? 50, context.progress, context.signal);
-                    return finish(running);
+                if (resource && status.state === 'signed-in') {
+                    lines.push(await signIn.getToken(resource, { interactive: false }) ? `token       available for ${resource}`
+                        : `token       NOT AVAILABLE for ${resource} (another tenant, or the sign-in expired)`);
                 }
-                const account = await signIn.account();
-                if (account && await signIn.getToken(resource, { interactive: false })) {
-                    return `SIGNED IN: ${account.username} (${account.source}) for ${resource}.`;
+                lines.push(`data        business data tools ${s.options.allowData ? 'on (option allowData)' : 'off'}`);
+                const report = await statusReport(s.env, s.cwd);
+                lines.push(formatStatus(report.result));
+                if (status.state !== 'signed-in') {
+                    lines.push(`NEXT: ${status.state === 'missing' ? AzInstallHint : AzLoginHint} (Only the environment tools need it; the metadata tools work without sign-in.)`);
                 }
-                if (!signIn.browserSignInAvailable) {
-                    const viaCli = await signIn.signInInteractive(resource);
-                    if (await signIn.getToken(resource, { interactive: false })) {
-                        return `SIGNED IN: ${viaCli.username} (${viaCli.source}) for ${resource}.`;
-                    }
-                    throw new CloudError('NOT SIGNED IN', `Azure CLI is signed in as ${viaCli.username} but returns no token for ${resource} (another tenant, or the sign-in expired).`,
-                        'Ask the user to set the plugin option "clientId" for the browser sign-in, or to refresh their Azure CLI sign-in themselves. Never ask for credentials in the chat.');
-                }
-                return startAndWait('sign-in', `Browser sign-in for ${resource}`, undefined, async ({ progress }) => {
-                    progress.report('A sign-in window opened in the browser; complete the sign-in there.');
-                    const result = await signIn.signInInteractive(resource);
-                    return `SIGNED IN: ${result.username} (${result.source}) for ${resource}.`;
-                }, context, (s.signInWaitSeconds ?? 50) * 1000);
+                return lines.join('\n');
             },
-        },
-        {
-            name: 'xpp_sign_out',
-            title: 'Sign out',
-            description: 'Signs out of F&O Studio for Claude: removes the plugin\'s cached sign-in (tokens). Database credentials stay until they expire; Azure CLI\'s own sign-in is the user\'s and is not changed.',
-            inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-            annotations: { readOnlyHint: false, destructiveHint: false },
-            run: async () => signIn.signOut(),
         },
         {
             name: 'xpp_environments',
@@ -267,7 +255,7 @@ function buildTools(s: CloudServices): Tool[] {
                 + 'Visual Studio\'s active configuration unless makeVisualStudioActive=true. Takes 30+ minutes: returns an operation id, poll with '
                 + 'fno_operation_status. checkOnly=true runs only the read-only checks (sign-in, environment type, download links). Ask the user '
                 + 'before a full setup. Prerequisites that need administrator rights are reported (PREREQUISITES MISSING), never installed. Only '
-                + 'unified developer environments (OnlineDev) are set up. Errors: NOT SIGNED IN (xpp_sign_in with this URL), REFUSED, BUSY.',
+                + 'unified developer environments (OnlineDev) are set up. Errors: NOT SIGNED IN (the user runs az login), REFUSED, BUSY.',
             inputSchema: {
                 type: 'object',
                 properties: {
@@ -327,7 +315,7 @@ function buildTools(s: CloudServices): Tool[] {
                 const names = packages.map(p => p.name).join(', ');
                 return startAndWait('deploy', `Deploy of ${names} to ${a.env.name} (database sync ${sync})`, a.env.name, async ({ log, progress, signal }) => {
                     const started = Date.now();
-                    await deployPackages(dv, packages, sync, { log, progress, signal, pollIntervalMs: s.pollIntervalMs });
+                    await (s.deployPackages ?? deployPackages)(dv, packages, sync, { log, progress, signal, pollIntervalMs: s.pollIntervalMs });
                     await s.deployStates.deployed(a.env.name, packages.map(p => p.name));
                     const models = await modelsOf(packages);
                     return `DEPLOY SUCCEEDED: ${names} (models: ${models.join(', ')}) to ${dv.url} with database sync '${sync}' in ${Math.round((Date.now() - started) / 1000)} s.`;
@@ -395,7 +383,7 @@ function buildTools(s: CloudServices): Tool[] {
         {
             name: 'fno_operation_status',
             title: 'Operation status',
-            description: 'Status of a long fno-cloud operation (deploy, database sync, test run, environment setup, browser sign-in) by the '
+            description: 'Status of a long fno-cloud operation (deploy, database sync, test run, environment setup) by the '
                 + 'operationId another tool returned: waits until it ends or waitSeconds pass (at most 60), then returns RUNNING with the latest '
                 + 'progress, or the result (SUCCEEDED / FAILED / CANCELLED). Call it again while it answers RUNNING. Without operationId it lists '
                 + 'this session\'s operations. cancel=true stops waiting for the operation (an environment job that already started keeps running there).',
@@ -429,7 +417,7 @@ function buildTools(s: CloudServices): Tool[] {
             description: 'Requests just-in-time SQL credentials for the business database (AxDB) of the active unified developer environment. '
                 + 'Prerequisite of xpp_query_data and xpp_reconcile_data: call it when they answer NO DATABASE ACCESS. Ask the user first and give the '
                 + 'reason in their words (recorded with the request). Access is allowed from this machine\'s public IPv4 address only; the credentials '
-                + 'are kept DPAPI-protected on this machine until they expire (hours) and are NEVER shown. Role Reader; Writer only when the user '
+                + 'are kept in memory by fno-cloud until they expire (hours) or fno-cloud restarts (then request them again), and are NEVER shown. Role Reader; Writer only when the user '
                 + 'explicitly asked to change data in SQL (role "Writer" and userRequestedWriter=true; queries stay read-only anyway). Only on OnlineDev '
                 + 'environments. Not needed for cloud-hosted/VHD environments (local AxDB, Windows authentication).',
             inputSchema: {
@@ -466,7 +454,7 @@ function buildTools(s: CloudServices): Tool[] {
                 const credentials: DatabaseCredentials = await requestSqlCredentials(dv, { reason, addresses, role }, context.signal);
                 await s.vault.set(a.env.name, credentials);
                 return `DATABASE ACCESS GRANTED: ${credentials.role} on ${a.env.name}'s database${credentials.expiration ? ` until ${credentials.expiration}` : ''}, `
-                    + 'from this machine\'s public address. The credentials are kept protected on this machine and are not shown. '
+                    + 'from this machine\'s public address. The credentials are kept in memory (not on disk, not shown) until they expire or this MCP server restarts. '
                     + 'Azure SQL can take a few minutes to activate them. xpp_query_data and xpp_reconcile_data can run now.';
             },
         },
@@ -610,7 +598,7 @@ function resolveProjectSafe(s: CloudServices): string | undefined {
 async function onlineEnvironments(signIn: SignIn, signal: AbortSignal): Promise<string[]> {
     const token = await signIn.getToken(GlobalDiscovery, { interactive: false });
     if (!token) {
-        return ['Online: not signed in (xpp_sign_in lists them after the browser sign-in).'];
+        return [`Online: not signed in. NEXT: ${AzLoginHint}`];
     }
     const dv = new Dataverse(GlobalDiscovery, `${GlobalDiscovery}/api/discovery/v2.0`, token);
     const found = await dv.json('GET', 'Instances?$select=FriendlyName,Url,UniqueName,Version,State', undefined, {}, signal);
@@ -638,7 +626,7 @@ async function connectEnvironment(s: CloudServices, input: string, checkOnly: bo
     const org = new URL(url).hostname.split('.')[0].toLowerCase();
     const token = await s.signIn.getToken(url, { interactive: false });
     if (!token) {
-        throw new CloudError('NOT SIGNED IN', `No sign-in for ${url}.`, `Call xpp_sign_in with environmentUrl ${url}; the user completes it in the browser. Then run this again.`);
+        throw await s.signIn.notSignedIn(url);
     }
     if (checkOnly) {
         const lines: string[] = [];

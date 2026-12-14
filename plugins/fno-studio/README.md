@@ -1,4 +1,4 @@
-# F&O Studio (Claude Code plugin)
+# F&O Studio (Claude plugin: Claude Code and Cowork)
 
 Dynamics 365 Finance & Operations for **functional consultants first**, and for developers: Claude answers from your
 environment's metadata through the F&O Studio MCP server. No Visual Studio or VS Code needed. **Read-only by default.**
@@ -13,13 +13,21 @@ environment's metadata through the F&O Studio MCP server. No Visual Studio or VS
 
 ## Install
 
+Claude Code (2.1.275+):
+
 ```
 /plugin marketplace add nazmolla/D365FO-for-Claude
 /plugin install fno-studio@fno-studio
 ```
 
-Needs Windows, Claude Code 2.1.275+ and **Node.js 20+ on `PATH`** (the native Claude Code installer doesn't bring Node).
-Claude Desktop users install the `.mcpb` extensions instead (`fno-studio`, plus `fno-cloud` for environment work; see the repository README).
+Cowork in Claude Desktop: Customize > Plugins > Add > **Add marketplace** `nazmolla/D365FO-for-Claude`, then add
+**fno-studio**. Its two MCP servers run on your computer, so they load in Cowork sessions on your computer (not in plain
+chat, which loads only the skills; use the `.mcpb` extensions there, see the repository README). Cowork doesn't prompt for
+the options below: their defaults apply. A plugin added there also syncs to Claude Code.
+
+Needs Windows and **Node.js 20+ on `PATH`** (the native Claude Code installer doesn't bring Node). The environment tools
+need the **Azure CLI, signed in**: run `az login` once in your own terminal (you sign in in your browser). No tool signs
+you in; `fno_status` shows the account.
 
 ## Options (`/config`, F&O Studio)
 
@@ -32,8 +40,7 @@ Claude Desktop users install the `.mcpb` extensions instead (`fno-studio`, plus 
 | `project` | The `.rnrproj` to work in (default: the first one in the folder) |
 | `rules` | Team rules file (default: `.xpp/agent-rules.md`) |
 | `allowChanges` | Off (default): read-only. On: the change tools are available |
-| `clientId`, `tenant` | Browser sign-in of the cloud tools: your Entra app registration (empty: an Azure CLI sign-in you made) |
-| `allowData` | Off (default). On: the read-only business data tools of `fno-cloud` (UDEs only, never production) |
+| `allowData` | Off (default). On: the read-only business data tools of `fno-cloud` (UDEs only, never production; database credentials are kept in memory only and requested again after a restart) |
 
 Order: `config`, then the folders, then the environment the cloud tools connected or selected
 (`xpp_connect_environment` / `xpp_select_environment`), then `XPP_CONFIG`, then the configuration F&O Studio for VS Code
@@ -42,6 +49,14 @@ Folders mode writes its own configuration under `%LOCALAPPDATA%\fno-studio\confi
 XPPConfig folder). With only folders (no `config`) there is no environment: the `fno-cloud` environment tools answer
 NOT AVAILABLE.
 
-`fno-studio status` (on Claude's `PATH`) shows the configuration, project, rules, mode and server version.
+The `fno_status` tool shows the configuration, project, rules, mode, server version and Azure CLI account (ask "F&O
+Studio status"). In a terminal: `node <plugin folder>/launcher/launcher.js status`.
+
+## Data
+
+Everything runs on your computer. The server is downloaded once from the F&O Studio GitHub release (SHA-256 checked).
+The environment tools call your environment's Dataverse and Microsoft's developer tools service with your Azure CLI
+sign-in; business data is read only when you turn on `allowData` (the credential request then looks up this machine's
+public IPv4 at checkip.amazonaws.com, as Visual Studio does). Nothing is sent anywhere else.
 
 For live data and forms, add Microsoft's Dynamics 365 ERP MCP server next to this plugin.

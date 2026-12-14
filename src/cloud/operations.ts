@@ -5,7 +5,7 @@ import type { Log, Progress } from '../../upstream/xpp-vscode/core/src/host';
 import { CloudError, errorText, redact } from './errors';
 
 /**
- * Long operations (deploy, database sync, tests, environment setup, browser sign-in) run in the background: the tool
+ * Long operations (deploy, database sync, tests, environment setup) run in the background: the tool
  * that starts one returns an operation id at once (or the result, when it finished within a short wait), and
  * fno_operation_status waits at most 60 s per call, so no tool call outlives Claude's MCP timeout.
  */

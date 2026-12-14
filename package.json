@@ -17,7 +17,6 @@
     "test": "node --test \"test/**/*.test.js\""
   },
   "devDependencies": {
-    "@azure/msal-node": "^7.2.4",
     "@types/node": "^20.19.43",
     "esbuild": "^0.28.2",
     "typescript": "^5.9.3"
