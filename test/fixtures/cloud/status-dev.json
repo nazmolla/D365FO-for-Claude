@@ -1,0 +1,12 @@
+[
+  {
+    "request": { "method": "GET", "url": "^https://contoso\\.crm\\.dynamics\\.com/api/data/v9\\.2/msprov_getfinopsapplicationdetails\\(\\)$" },
+    "response": { "status": 200, "headers": { "Content-Type": "application/json" }, "body": { "applicationdeploymenttype": "OnlineDev", "finopsenvironmentstate": "Deployed", "applicationversion": "10.0.2790.108", "platformversion": "7.0.8199.70", "finopsenvironmentid": "27fe67ea-0000-4000-8000-000000000001" } }
+  },
+  {
+    "request": { "method": "GET", "url": "^https://contoso\\.crm\\.dynamics\\.com/api/data/v9\\.2/msprov_operationhistories\\?" },
+    "response": { "status": 200, "headers": { "Content-Type": "application/json" }, "body": { "value": [
+      { "msprov_name": "Deploy", "msprov_description": "XvsPkg_1_0_0_1_managed.zip", "statuscode": 2, "statuscode@OData.Community.Display.V1.FormattedValue": "Succeeded", "createdon": "2026-12-01T10:00:00Z", "_createdby_value@OData.Community.Display.V1.FormattedValue": "Dev User", "msprov_asyncoperationid": "11111111-1111-4111-8111-111111111111" }
+    ] } }
+  }
+]

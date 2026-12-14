@@ -1,0 +1,9 @@
+[
+  {
+    "request": { "method": "GET", "url": "^https://globaldisco\\.crm\\.dynamics\\.com/api/discovery/v2\\.0/Instances\\?" },
+    "response": { "status": 200, "headers": { "Content-Type": "application/json" }, "body": { "value": [
+      { "FriendlyName": "Contoso UDE", "UniqueName": "unq0001", "Url": "https://contoso.crm.dynamics.com", "Version": "9.2.26112.100", "State": 0 },
+      { "FriendlyName": "Contoso Production", "UniqueName": "unq0002", "Url": "https://contosoprod.crm.dynamics.com", "Version": "9.2.26112.100", "State": 0 }
+    ] } }
+  }
+]

@@ -8,6 +8,17 @@
         "FNO_STUDIO_PROJECT": "${user_config.project}",
         "FNO_STUDIO_RULES": "${user_config.rules}"
       }
+    },
+    "fno-cloud": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/cloud/cloud.js"],
+      "env": {
+        "FNO_STUDIO_CONFIG": "${user_config.config}",
+        "FNO_STUDIO_PROJECT": "${user_config.project}",
+        "FNO_STUDIO_CLIENT_ID": "${user_config.clientId}",
+        "FNO_STUDIO_TENANT": "${user_config.tenant}",
+        "FNO_STUDIO_ALLOW_DATA": "${user_config.allowData}"
+      }
     }
   }
 }

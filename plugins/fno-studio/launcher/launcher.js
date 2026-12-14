@@ -48,6 +48,7 @@ __export(main_exports, {
   loadManifest: () => loadManifest,
   main: () => main,
   manifestFile: () => manifestFile,
+  pluginActiveConfig: () => pluginActiveConfig,
   pluginOptions: () => pluginOptions,
   projectDirectory: () => projectDirectory,
   pruneServers: () => pruneServers,
@@ -386,6 +387,10 @@ async function resolveConfig(plugin, options) {
   if (fromEnv) {
     return checkConfig(await configFromValue(fromEnv, "XPP_CONFIG", options), "XPP_CONFIG");
   }
+  const own = pluginActiveConfig(options.pluginStateFile);
+  if (own) {
+    return checkConfig(own, "plugin (xpp_connect_environment / xpp_select_environment)");
+  }
   const registered = await (options.readRegistry ?? readRegistryValue2)("CurrentMetadataConfig");
   if (registered && /\.json$/i.test(registered) && (0, import_fs3.existsSync)(registered)) {
     return checkConfig(registered, "registry CurrentMetadataConfig");
@@ -397,6 +402,17 @@ async function resolveConfig(plugin, options) {
     }
   }
   throw new LauncherError("No D365FO metadata configuration found.", await configHint());
+}
+function pluginActiveConfig(stateFile) {
+  if (!stateFile) {
+    return void 0;
+  }
+  try {
+    const active = JSON.parse((0, import_fs3.readFileSync)(stateFile, "utf8"))?.active;
+    return typeof active === "string" && /\.json$/i.test(active) && (0, import_fs3.existsSync)(active) ? active : void 0;
+  } catch {
+    return void 0;
+  }
 }
 async function configFromValue(value, origin, options) {
   if (/[\\/]/.test(value) || /\.json$/i.test(value)) {
@@ -434,7 +450,7 @@ async function checkConfig(configFile, source) {
 async function configHint() {
   const names = (await listConfigurations().catch(() => [])).map((c) => `${c.name}___${c.applicationVersion}`);
   const known = names.length ? ` Configurations on this machine: ${names.slice(0, 15).join(", ")}${names.length > 15 ? `, and ${names.length - 15} more` : ""}.` : ` No configurations in ${xppConfigFolder()}.`;
-  return `Set the plugin option "config" (/config, F&O Studio) or the environment variable XPP_CONFIG to an XPPConfig file or configuration name, or connect to an environment in F&O Studio for VS Code or Visual Studio (it sets the registry value CurrentMetadataConfig).${known}`;
+  return `Set the plugin option "config" (/config, F&O Studio) or the environment variable XPP_CONFIG to an XPPConfig file or configuration name, connect an environment with the fno-cloud tool xpp_connect_environment, or connect in F&O Studio for VS Code or Visual Studio (it sets the registry value CurrentMetadataConfig).${known}`;
 }
 function resolveProject(plugin, options) {
   const dir = projectDirectory(options);
@@ -817,7 +833,13 @@ function serverArgs(resolved) {
 }
 function discoveryOptions(env) {
   const local = env.LOCALAPPDATA ? path6.join(env.LOCALAPPDATA, "fno-studio", "config") : void 0;
-  return { env, cwd: process.cwd(), localConfigFolder: local };
+  let pluginStateFile;
+  try {
+    pluginStateFile = path6.join(cacheRoot(env), "configs", "environments.json");
+  } catch {
+    pluginStateFile = void 0;
+  }
+  return { env, cwd: process.cwd(), localConfigFolder: local, pluginStateFile };
 }
 async function serve(env, log) {
   if (process.platform !== "win32") {
@@ -1028,6 +1050,7 @@ if (require.main === module) {
   loadManifest,
   main,
   manifestFile,
+  pluginActiveConfig,
   pluginOptions,
   projectDirectory,
   pruneServers,

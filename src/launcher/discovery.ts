@@ -1,4 +1,4 @@
-import { Dirent, existsSync, readdirSync, statSync } from 'fs';
+import { Dirent, existsSync, readdirSync, readFileSync, statSync } from 'fs';
 import * as path from 'path';
 import {
     compareVersions, dynamics365Folder, listConfigurations, loadEnvironment, readConfig, readRegistryValue,
@@ -19,6 +19,8 @@ export interface DiscoveryOptions {
     readRegistry?: (name: string) => Promise<string | undefined>;
     /** Where a configuration for a cloud-hosted or VHD environment (no XPPConfig) is written; unset = not looked for. */
     localConfigFolder?: string;
+    /** fno-cloud's environments.json: its active environment (xpp_connect_environment / xpp_select_environment); unset = not looked for. */
+    pluginStateFile?: string;
 }
 
 export interface ResolvedConfig {
@@ -56,8 +58,9 @@ export function projectDirectory(options: DiscoveryOptions): string {
 export const xppConfigFolder = () => path.join(dynamics365Folder(), 'XPPConfig');
 
 /**
- * The metadata configuration: the plugin option, else XPP_CONFIG, else Visual Studio's active one (registry
- * CurrentMetadataConfig), else the local AOS of a cloud-hosted or VHD environment.
+ * The metadata configuration: the plugin option, else XPP_CONFIG, else the environment the plugin's cloud tools made
+ * active (fno-cloud), else Visual Studio's active one (registry CurrentMetadataConfig), else the local AOS of a
+ * cloud-hosted or VHD environment.
  */
 export async function resolveConfig(plugin: PluginOptions, options: DiscoveryOptions): Promise<ResolvedConfig> {
     if (plugin.config) {
@@ -66,6 +69,10 @@ export async function resolveConfig(plugin: PluginOptions, options: DiscoveryOpt
     const fromEnv = clean(options.env.XPP_CONFIG);
     if (fromEnv) {
         return checkConfig(await configFromValue(fromEnv, 'XPP_CONFIG', options), 'XPP_CONFIG');
+    }
+    const own = pluginActiveConfig(options.pluginStateFile);
+    if (own) {
+        return checkConfig(own, 'plugin (xpp_connect_environment / xpp_select_environment)');
     }
     const registered = await (options.readRegistry ?? readRegistryValue)('CurrentMetadataConfig');
     if (registered && /\.json$/i.test(registered) && existsSync(registered)) {
@@ -79,6 +86,19 @@ export async function resolveConfig(plugin: PluginOptions, options: DiscoveryOpt
         }
     }
     throw new LauncherError('No D365FO metadata configuration found.', await configHint());
+}
+
+/** The active configuration in fno-cloud's environments.json, when it names an existing file. */
+export function pluginActiveConfig(stateFile: string | undefined): string | undefined {
+    if (!stateFile) {
+        return undefined;
+    }
+    try {
+        const active = JSON.parse(readFileSync(stateFile, 'utf8'))?.active;
+        return typeof active === 'string' && /\.json$/i.test(active) && existsSync(active) ? active : undefined;
+    } catch {
+        return undefined;
+    }
 }
 
 /** A configuration given as a path, an XPPConfig file name, or a configuration name (newest application version). */
@@ -122,8 +142,8 @@ async function configHint(): Promise<string> {
         ? ` Configurations on this machine: ${names.slice(0, 15).join(', ')}${names.length > 15 ? `, and ${names.length - 15} more` : ''}.`
         : ` No configurations in ${xppConfigFolder()}.`;
     return 'Set the plugin option "config" (/config, F&O Studio) or the environment variable XPP_CONFIG to an XPPConfig file '
-        + 'or configuration name, or connect to an environment in F&O Studio for VS Code or Visual Studio (it sets the registry '
-        + `value CurrentMetadataConfig).${known}`;
+        + 'or configuration name, connect an environment with the fno-cloud tool xpp_connect_environment, or connect in F&O Studio '
+        + `for VS Code or Visual Studio (it sets the registry value CurrentMetadataConfig).${known}`;
 }
 
 /** The X++ project: the plugin option, else XPP_PROJECT, else the first *.rnrproj under the project folder. */

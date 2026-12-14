@@ -1,7 +1,7 @@
 {
   "name": "fno-studio",
   "version": "0.1.0",
-  "description": "Dynamics 365 Finance & Operations X++ development for Claude Code: metadata, cross-references, build and the F&O Studio agents, through the F&O Studio MCP server.",
+  "description": "Dynamics 365 Finance & Operations X++ development and environment work for Claude: metadata, cross-references, build, deploy, tests, environment setup and the F&O Studio agents, through the F&O Studio MCP servers (fno-studio and fno-cloud).",
   "author": {
     "name": "Mohamed Nazmi",
     "url": "https://github.com/nazmolla"
@@ -9,7 +9,13 @@
   "homepage": "https://github.com/nazmolla/D365FO-for-Claude",
   "repository": "https://github.com/nazmolla/D365FO-for-Claude",
   "license": "Apache-2.0",
-  "keywords": ["dynamics365", "finance-operations", "x++", "d365fo", "erp"],
+  "keywords": [
+    "dynamics365",
+    "finance-operations",
+    "x++",
+    "d365fo",
+    "erp"
+  ],
   "userConfig": {
     "config": {
       "type": "string",
@@ -28,6 +34,24 @@
       "title": "Team rules file",
       "description": "Markdown file with the team's agent rules (naming, prefixes, patterns). Empty: .xpp/agent-rules.md in the project folder when it exists.",
       "default": ""
+    },
+    "clientId": {
+      "type": "string",
+      "title": "Sign-in app (client) ID",
+      "description": "Microsoft Entra application (client) ID of a public client app registration (redirect URI http://localhost, delegated permission Dynamics CRM user_impersonation) for the browser sign-in of the cloud tools. Empty: only an Azure CLI sign-in you made yourself is used. See the README, \"Sign-in\".",
+      "default": ""
+    },
+    "tenant": {
+      "type": "string",
+      "title": "Tenant",
+      "description": "Microsoft Entra tenant ID or domain (contoso.onmicrosoft.com) to sign in to. Empty: any work or school account (organizations).",
+      "default": ""
+    },
+    "allowData": {
+      "type": "boolean",
+      "title": "Allow business data (read-only SQL)",
+      "description": "Lists the data tools: just-in-time database credentials (Reader), read-only SELECT queries and BI reconciliation against the environment's business database. Off by default. Unified developer environments only, never production.",
+      "default": false
     }
   }
 }

@@ -28,7 +28,13 @@ export function serverArgs(resolved: Resolved): string[] {
 
 function discoveryOptions(env: NodeJS.ProcessEnv): DiscoveryOptions {
     const local = env.LOCALAPPDATA ? path.join(env.LOCALAPPDATA, 'fno-studio', 'config') : undefined;
-    return { env, cwd: process.cwd(), localConfigFolder: local };
+    let pluginStateFile: string | undefined;
+    try {
+        pluginStateFile = path.join(cacheRoot(env), 'configs', 'environments.json');
+    } catch {
+        pluginStateFile = undefined;
+    }
+    return { env, cwd: process.cwd(), localConfigFolder: local, pluginStateFile };
 }
 
 /** Starts the server as this process's MCP server: stdio passed straight through, exit code forwarded. */
