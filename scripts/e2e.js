@@ -86,8 +86,8 @@ const calls = [
     ['xpp_relations', { view: 'hierarchy', objectType: 'AxClass', objectName: 'SalesFormLetter' }, noXref ? 'cross-reference' : 'SalesFormLetter_Invoice'],
     ['xpp_telemetry_queries', { formName: 'CustTable' }, 'pageViews'],
     ['xpp_app_url', { objectType: 'AxTable', objectName: 'CustGroup', baseUrl: 'https://xvsdemo.operations.dynamics.com' }, 'mi=SysTableBrowser&tableName=CustGroup'],
-    // Checkpoints in the agent's server need F&O Studio's server after 0.23.2 (a locally built one with --server).
-    ['xpp_checkpoint', { action: 'show', id: 'xvs-e2e-none' }, serverExe ? 'The checkpoint is empty' : 'Not available in this process'],
+    // Checkpoints in the agent's server: F&O Studio's server 0.23.3 and later.
+    ['xpp_checkpoint', { action: 'show', id: 'xvs-e2e-none' }, 'The checkpoint is empty'],
 ];
 
 /** @type {NodeJS.ProcessEnv} */
@@ -237,7 +237,7 @@ const report = (ok, line) => {
                 const res = await request('tools/call', { name, arguments: args }, CallTimeoutMs);
                 text = res.error ? `RPC ERROR ${res.error.message}` : String(res.result?.content?.[0]?.text ?? '');
                 // Without the cross-reference database where-used answers with an error that says so.
-                const expectError = noXref && (name === 'xpp_find_references' || name === 'xpp_relations' && /** @type {any} */ (args).view === 'hierarchy') || name === 'xpp_checkpoint' && !serverExe && /** @type {any} */ (args).action === 'show';
+                const expectError = noXref && (name === 'xpp_find_references' || name === 'xpp_relations' && /** @type {any} */ (args).view === 'hierarchy');
                 ok = !res.error && !!res.result?.isError === expectError && text.includes(expect);
             } catch (err) {
                 text = String(/** @type {Error} */ (err).message);
