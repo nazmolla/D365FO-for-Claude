@@ -20,8 +20,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # tsc, doc links, launcher bundle and generated agents/skills up to date
       - run: npm run check
       - run: npm test
-      - name: Validate plugin
-        if: hashFiles('plugins/fno-studio/.claude-plugin/plugin.json') != ''
-        run: npx -y @anthropic-ai/claude-code plugin validate ./plugins/fno-studio --strict
+      - name: Validate plugin and marketplace
+        run: |
+          npx -y @anthropic-ai/claude-code plugin validate ./plugins/fno-studio --strict
+          npx -y @anthropic-ai/claude-code plugin validate . --strict

@@ -11,7 +11,8 @@
     "node": ">=20"
   },
   "scripts": {
-    "check": "tsc -p . && node scripts/check-docs.js",
+    "build": "node scripts/build.js && node scripts/gen-agents.js",
+    "check": "tsc -p . && node scripts/check-docs.js && node scripts/build.js --check && node scripts/gen-agents.js --check",
     "test": "node --test \"test/**/*.test.js\""
   },
   "devDependencies": {

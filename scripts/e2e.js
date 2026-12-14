@@ -1,0 +1,171 @@
+// End to end through the plugin's launcher: starts `launcher.js serve` as Claude Code would (stdio MCP), checks
+// initialize and tools/list (full schemas), and runs read-only tool calls with timeouts: the 16 calls of
+// upstream/xpp-vscode/scripts/smoke-test.ps1 plus three plugin checks. Nothing is written to metadata.
+// Usage: node scripts/e2e.js [--config <XPPConfig json>] [--project <rnrproj>] [--cache <folder>] [--expect-download]
+// The project is copied into .scratch/e2e first, so the original is never changed. Never point it at a configuration
+// whose custom metadata folder is a real project's repository.
+'use strict';
+const { spawn } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+
+const root = path.resolve(__dirname, '..');
+const arg = (/** @type {string} */ name, /** @type {string} */ fallback) => {
+    const i = process.argv.indexOf(name);
+    return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback;
+};
+const config = arg('--config', path.join(process.env.LOCALAPPDATA || '', 'Microsoft', 'Dynamics365', 'XPPConfig', 'XvsDemo___10.0.2790.108.json'));
+const sourceProject = arg('--project', 'C:\\Users\\Mohamed Nazmi\\source\\repos\\XvsDemo\\XvsDemo.rnrproj');
+const cache = arg('--cache', '');
+const expectDownload = process.argv.includes('--expect-download');
+const ExpectedTools = 47;
+const InitTimeoutMs = 600_000;
+const CallTimeoutMs = 120_000;
+
+if (/org2f1d2adc/i.test(config)) {
+    console.error('Refused: tests never use the org2f1d2adc configuration.');
+    process.exit(2);
+}
+
+const work = path.join(root, '.scratch', 'e2e');
+fs.rmSync(work, { recursive: true, force: true });
+fs.mkdirSync(work, { recursive: true });
+const project = path.join(work, path.basename(sourceProject));
+fs.copyFileSync(sourceProject, project);
+
+/** @type {[string, object, string][]} [tool, arguments, text expected in the result] */
+const calls = [
+    ['xpp_find_object', { objectName: 'CustGroup', objectType: 'AxTable', exactMatch: true }, 'CustGroup'],
+    ['xpp_read_object', { objectType: 'AxTable', objectName: 'CustGroup' }, 'CustGroup'],
+    ['xpp_get_guide', { topic: 'ownership' }, 'wnership'],
+    // smoke-test.ps1
+    ['xpp_get_environment', {}, 'Custom'],
+    ['xpp_list_models', {}, 'testcust'],
+    ['xpp_get_model_info', { modelName: 'testcust' }, 'testcust'],
+    ['xpp_find_object', { objectName: 'CustTable', objectType: 'AxTable', exactMatch: true }, 'CustTable'],
+    ['xpp_list_objects', { nameFilter: 'CustTable', objectType: 'AxTable', maxResults: 5 }, 'CustTable'],
+    ['xpp_list_model_objects', { modelName: 'testcust' }, 'AxClass'],
+    ['xpp_read_object', { objectType: 'AxClass', objectName: 'SalesFormLetter', methodNames: ['construct'] }, 'construct'],
+    ['xpp_read_object', { objectType: 'AxEnum', objectName: 'SalesStatus' }, 'Invoiced'],
+    ['xpp_read_object', { objectType: 'AxMap', objectName: 'CustVendTable' }, 'CustVendTable'],
+    ['xpp_get_form_layout', { formName: 'CustParameters', maxDepth: 2 }, 'Design'],
+    ['xpp_find_references', { objectType: 'AxClass', objectName: 'SalesFormLetter', memberName: 'construct' }, 'SalesFormLetter'],
+    ['xpp_read_label', { labelFileId: 'AccountsPayable', labelId: 'AccountField' }, 'Account'],
+    ['xpp_read_label', { labelFileId: 'AccountsPayable', searchText: 'Vendor balance', maxResults: 3 }, 'AccountsPayable'],
+    ['xpp_list_project_items', {}, 'XvsDemoPostService'],
+    ['xpp_validate_object', { objectType: 'AxClass', objectName: 'XvsDemoPostService' }, 'Platform validators: no errors'],
+    ['xpp_get_object_type_schema', { objectType: 'AxEnum' }, 'EnumValues'],
+];
+
+/** @type {NodeJS.ProcessEnv} */
+const env = { ...process.env, XPP_CONFIG: config, XPP_PROJECT: project, CLAUDE_PROJECT_DIR: work };
+delete env.XPP_SERVER_EXE;
+if (cache) env.FNO_STUDIO_CACHE = path.resolve(cache);
+
+const started = Date.now();
+const child = spawn(process.execPath, [path.join(root, 'plugins', 'fno-studio', 'launcher', 'launcher.js'), 'serve'], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+let stderr = '';
+child.stderr.on('data', d => { stderr += d; });
+/** @type {Map<number, (msg: any) => void>} */
+const pending = new Map();
+let buffer = '';
+let protocolErrors = 0;
+child.stdout.on('data', d => {
+    buffer += d;
+    let nl;
+    while ((nl = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, nl).trim();
+        buffer = buffer.slice(nl + 1);
+        if (!line) continue;
+        let msg;
+        try {
+            msg = JSON.parse(line);
+        } catch {
+            protocolErrors++;
+            console.log(`NON-JSON ON STDOUT: ${line.slice(0, 200)}`);
+            continue;
+        }
+        const resolve = pending.get(msg.id);
+        if (resolve) {
+            pending.delete(msg.id);
+            resolve(msg);
+        }
+    }
+});
+let nextId = 1;
+/** @param {string} method @param {object} params @param {number} timeoutMs @returns {Promise<any>} */
+function request(method, params, timeoutMs) {
+    const id = nextId++;
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+    return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+            pending.delete(id);
+            reject(new Error(`timeout after ${timeoutMs} ms`));
+        }, timeoutMs);
+        pending.set(id, msg => {
+            clearTimeout(timer);
+            resolve(msg);
+        });
+    });
+}
+
+let pass = 0;
+let fail = 0;
+/** @param {boolean} ok @param {string} line */
+const report = (ok, line) => {
+    ok ? pass++ : fail++;
+    console.log(`${ok ? 'PASS' : 'FAIL'} ${line}`);
+};
+
+(async () => {
+    const exited = new Promise(resolve => child.on('exit', code => resolve(code)));
+    try {
+        const init = await Promise.race([
+            request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'fno-studio-e2e', version: '1' } }, InitTimeoutMs),
+            exited.then(code => { throw new Error(`launcher exited with ${code}`); }),
+        ]);
+        const initMs = Date.now() - started;
+        const info = init.result?.serverInfo;
+        report(!!info, `initialize: ${info?.name} ${info?.version}, instructions ${init.result?.instructions?.length ?? 0} chars (${initMs} ms from start)`);
+        child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
+
+        let t = Date.now();
+        const list = await request('tools/list', {}, CallTimeoutMs);
+        const tools = list.result?.tools ?? [];
+        const definitions = new Map(JSON.parse(fs.readFileSync(path.join(root, 'upstream', 'xpp-vscode', 'server', 'Resources', 'Tools.json'), 'utf8'))
+            .tools.map((/** @type {any} */ x) => [x.name, JSON.stringify(x.inputSchema)]));
+        const full = tools.filter((/** @type {any} */ x) => definitions.get(x.name) === JSON.stringify(x.inputSchema));
+        report(tools.length === ExpectedTools && full.length === tools.length,
+            `tools/list: ${tools.length} tools (expected ${ExpectedTools}), ${full.length} with full schemas, ${JSON.stringify(list.result).length} bytes (${Date.now() - t} ms)`);
+
+        for (const [name, args, expect] of calls) {
+            t = Date.now();
+            let text;
+            let ok = false;
+            try {
+                const res = await request('tools/call', { name, arguments: args }, CallTimeoutMs);
+                text = res.error ? `RPC ERROR ${res.error.message}` : String(res.result?.content?.[0]?.text ?? '');
+                ok = !res.error && !res.result?.isError && text.includes(expect);
+            } catch (err) {
+                text = String(/** @type {Error} */ (err).message);
+            }
+            const first = text.split('\n').map(l => l.trim()).filter(Boolean).slice(0, 2).join(' | ').slice(0, 120);
+            report(ok, `${name.padEnd(28)} ${String(text.length).padStart(7)} chars ${String(Date.now() - t).padStart(6)} ms  ${first}`);
+        }
+    } catch (err) {
+        report(false, `session: ${/** @type {Error} */ (err).message}`);
+    }
+    child.stdin.end();
+    const code = await Promise.race([exited, new Promise(r => setTimeout(() => r('timeout'), 30_000))]);
+    if (code === 'timeout') {
+        child.kill();
+        report(false, 'server did not exit within 30 s after stdin closed');
+    }
+    report(protocolErrors === 0, `stdout carried only JSON-RPC (${protocolErrors} other lines)`);
+    const downloaded = /verified \(SHA-256\) and installed/.test(stderr);
+    if (expectDownload) report(downloaded, 'first start downloaded and verified the server');
+    console.log(`launcher stderr (first lines):\n  ${stderr.split('\n').filter(l => l.startsWith('[fno-studio]')).slice(0, 6).join('\n  ')}`);
+    console.log(`exit ${code}, total ${Date.now() - started} ms; passed ${pass}, failed ${fail}`);
+    fs.rmSync(work, { recursive: true, force: true });
+    process.exit(fail ? 1 : 0);
+})();
