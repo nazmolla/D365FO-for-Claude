@@ -3,13 +3,21 @@ import * as path from 'path';
 import {
     compareVersions, dynamics365Folder, listConfigurations, loadEnvironment, readConfig, readRegistryValue,
 } from '../../upstream/xpp-vscode/core/src/environment/discovery';
+import { writeFoldersConfig } from './folders';
 import { LauncherError } from './log';
 
-/** Values of the plugin's userConfig, passed to the launcher through its environment (see .mcp.json). */
+/** Values of the plugin's userConfig (Claude Desktop: the extension's user_config), passed through the launcher's environment (see .mcp.json). */
 export interface PluginOptions {
     config?: string;
     project?: string;
     rules?: string;
+    /** Folders mode: PackagesLocalDirectory, the custom metadata folder and the cross-reference database. */
+    packages?: string;
+    customFolder?: string;
+    xrefServer?: string;
+    xrefDatabase?: string;
+    /** Off (the default): the server runs read-only. */
+    allowChanges?: boolean;
 }
 
 export interface DiscoveryOptions {
@@ -19,6 +27,10 @@ export interface DiscoveryOptions {
     readRegistry?: (name: string) => Promise<string | undefined>;
     /** Where a configuration for a cloud-hosted or VHD environment (no XPPConfig) is written; unset = not looked for. */
     localConfigFolder?: string;
+    /** Where folders-mode configurations are written (%LOCALAPPDATA%\fno-studio\configs); unset = folders mode unavailable. */
+    configsFolder?: string;
+    /** Claude Desktop: no project folder, so no *.rnrproj search and no workspace unless the options name a project. */
+    desktop?: boolean;
 }
 
 export interface ResolvedConfig {
@@ -33,6 +45,10 @@ export interface Resolved {
     config: ResolvedConfig;
     project?: { file: string; source: string };
     rules?: { file: string; source: string };
+    /** The folder the server may read files from besides the metadata (--workspace); none on Claude Desktop without a project. */
+    workspace?: string;
+    /** --read-only unless the user allowed changes. */
+    readOnly: boolean;
 }
 
 export const RulesFile = path.join('.xpp', 'agent-rules.md');
@@ -40,7 +56,12 @@ const SkippedFolders = new Set(['node_modules', 'bin', 'obj', 'packages', 'upstr
 
 /** The plugin options from the launcher's environment; an unsubstituted ${user_config.x} counts as empty. */
 export function pluginOptions(env: NodeJS.ProcessEnv): PluginOptions {
-    return { config: clean(env.FNO_STUDIO_CONFIG), project: clean(env.FNO_STUDIO_PROJECT), rules: clean(env.FNO_STUDIO_RULES) };
+    return {
+        config: clean(env.FNO_STUDIO_CONFIG), project: clean(env.FNO_STUDIO_PROJECT), rules: clean(env.FNO_STUDIO_RULES),
+        packages: clean(env.FNO_STUDIO_PACKAGES), customFolder: clean(env.FNO_STUDIO_CUSTOM_FOLDER),
+        xrefServer: clean(env.FNO_STUDIO_XREF_SERVER), xrefDatabase: clean(env.FNO_STUDIO_XREF_DATABASE),
+        allowChanges: /^(true|1|yes|on)$/i.test(clean(env.FNO_STUDIO_ALLOW_CHANGES) ?? ''),
+    };
 }
 
 export function clean(value: string | undefined): string | undefined {
@@ -56,12 +77,24 @@ export function projectDirectory(options: DiscoveryOptions): string {
 export const xppConfigFolder = () => path.join(dynamics365Folder(), 'XPPConfig');
 
 /**
- * The metadata configuration: the plugin option, else XPP_CONFIG, else Visual Studio's active one (registry
- * CurrentMetadataConfig), else the local AOS of a cloud-hosted or VHD environment.
+ * The metadata configuration: the plugin option, else the folders the user gave (folders mode), else XPP_CONFIG, else
+ * Visual Studio's active one (registry CurrentMetadataConfig), else the local AOS of a cloud-hosted or VHD environment.
  */
 export async function resolveConfig(plugin: PluginOptions, options: DiscoveryOptions): Promise<ResolvedConfig> {
     if (plugin.config) {
         return checkConfig(await configFromValue(plugin.config, 'plugin option "config"', options), 'plugin option "config"');
+    }
+    if (plugin.packages) {
+        if (!options.configsFolder) {
+            throw new LauncherError('Folders mode needs %LOCALAPPDATA% (where the configuration is written).');
+        }
+        const { file } = await writeFoldersConfig({
+            packages: plugin.packages, customFolder: plugin.customFolder, xrefServer: plugin.xrefServer, xrefDatabase: plugin.xrefDatabase,
+        }, options.configsFolder, projectDirectory(options));
+        return checkConfig(file, 'folders (plugin options)');
+    }
+    if (plugin.customFolder || plugin.xrefServer || plugin.xrefDatabase) {
+        throw new LauncherError('The custom metadata folder and cross-reference database options need the PackagesLocalDirectory option too.', await configHint());
     }
     const fromEnv = clean(options.env.XPP_CONFIG);
     if (fromEnv) {
@@ -121,14 +154,16 @@ async function configHint(): Promise<string> {
     const known = names.length
         ? ` Configurations on this machine: ${names.slice(0, 15).join(', ')}${names.length > 15 ? `, and ${names.length - 15} more` : ''}.`
         : ` No configurations in ${xppConfigFolder()}.`;
-    return 'Set the plugin option "config" (/config, F&O Studio) or the environment variable XPP_CONFIG to an XPPConfig file '
-        + 'or configuration name, or connect to an environment in F&O Studio for VS Code or Visual Studio (it sets the registry '
-        + `value CurrentMetadataConfig).${known}`;
+    return 'F&O Studio needs D365FO metadata. Two ways to give it: (1) connect to your environment: the F&O Studio setup tool '
+        + '(coming), F&O Studio for VS Code or Visual Studio download the metadata and register it (registry value CurrentMetadataConfig); '
+        + '(2) give the folders: the option "PackagesLocalDirectory" (required), optionally the custom metadata folder and the '
+        + 'cross-reference database. An XPPConfig file or configuration name also works (option "config" or XPP_CONFIG).' + known;
 }
 
 /** The X++ project: the plugin option, else XPP_PROJECT, else the first *.rnrproj under the project folder. */
 export function resolveProject(plugin: PluginOptions, options: DiscoveryOptions): { file: string; source: string } | undefined {
     const dir = projectDirectory(options);
+    const search = !options.desktop || !!clean(options.env.CLAUDE_PROJECT_DIR);
     for (const [value, source] of [[plugin.project, 'plugin option "project"'], [clean(options.env.XPP_PROJECT), 'XPP_PROJECT']] as const) {
         if (!value) {
             continue;
@@ -139,7 +174,7 @@ export function resolveProject(plugin: PluginOptions, options: DiscoveryOptions)
         }
         return { file, source };
     }
-    const found = findProjects(dir, 1)[0];
+    const found = search ? findProjects(dir, 1)[0] : undefined;
     return found ? { file: found, source: `found under ${dir}` } : undefined;
 }
 
@@ -187,16 +222,24 @@ export function resolveRules(plugin: PluginOptions, options: DiscoveryOptions): 
         }
         return { file, source: 'plugin option "rules"' };
     }
+    if (options.desktop && !clean(options.env.CLAUDE_PROJECT_DIR)) {
+        return undefined;
+    }
     const file = path.join(dir, RulesFile);
     return isFile(file) ? { file, source: `${RulesFile} in the project folder` } : undefined;
 }
 
 export async function resolveAll(plugin: PluginOptions, options: DiscoveryOptions): Promise<Resolved> {
+    const projectDir = projectDirectory(options);
+    const project = resolveProject(plugin, options);
+    const workspace = !options.desktop || clean(options.env.CLAUDE_PROJECT_DIR) ? projectDir : project ? path.dirname(project.file) : undefined;
     return {
-        projectDir: projectDirectory(options),
+        projectDir,
         config: await resolveConfig(plugin, options),
-        project: resolveProject(plugin, options),
+        project,
         rules: resolveRules(plugin, options),
+        workspace,
+        readOnly: !plugin.allowChanges,
     };
 }
 

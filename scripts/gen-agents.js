@@ -140,17 +140,28 @@ function guideTopics() {
     });
 }
 
-function xppSkill() {
+/**
+ * The X++ skill. host "code": the Claude Code plugin; "desktop": the skill uploaded to Claude Desktop next to the .mcpb extension.
+ * @param {'code' | 'desktop'} host
+ */
+function xppSkill(host) {
     const topics = guideTopics();
+    const desktop = host === 'desktop';
+    const server = desktop
+        ? 'The F&O Studio extension\'s MCP server (its `xpp_*` tools)'
+        : `The plugin's \`fno-studio\` MCP server (\`${mcpTool('xpp_*')}\`)`;
+    const enable = desktop
+        ? 'Claude Desktop: Settings > Extensions > F&O Studio > **Allow changes**'
+        : 'Claude Code: the plugin option `allowChanges` (`/config`, F&O Studio, or `/plugin` > F&O Studio > configure)';
     return `---
 name: xpp
-description: "X++ and Dynamics 365 Finance & Operations (D365FO) development with the F&O Studio tools: use for any D365FO metadata, X++ code, table, form, class, label, model, security, report, build or best-practice task."
+description: "Dynamics 365 Finance & Operations (D365FO, F&O, X++) with the F&O Studio tools: use for how a standard process, table, form, menu item or security role works, licenses, where data comes from, tests, and any D365FO metadata, X++ code, label, model, report, build or best-practice task."
 ---
 ${generated}
 
 # X++ with F&O Studio
 
-The plugin's \`fno-studio\` MCP server (\`${mcpTool('xpp_*')}\`) works on the D365FO metadata through the MetaModel API,
+${server} works on the D365FO metadata through the MetaModel API,
 the API Visual Studio uses. Its instructions (sent when it starts) take precedence for X++ work; this skill is the short form.
 
 ## Rules
@@ -162,19 +173,28 @@ the API Visual Studio uses. Its instructions (sent when it starts) take preceden
 - **Narrow queries**: exact names with \`objectType\` (\`exactMatch=true\` when known), small \`maxResults\`; \`xpp_list_model_objects\`
   to list a model. Narrow a PARTIAL result, never repeat it.
 - **Changes** only in custom models, with the user's permission, never in production; ask before deploy, database sync or anything destructive.
-- **Which agent**: the \`fno-agents\` skill lists the F&O Studio agents (\`${PluginName}:<id>\`).
+${desktop ? '- **Roles**: Claude Desktop has no F&O Studio subagents; take the role the task needs (functional consultant, solution architect, security reviewer, developer) and keep its rules.'
+        : `- **Which agent**: the \`fno-agents\` skill lists the F&O Studio agents (\`${PluginName}:<id>\`).`}
+
+## Read-only by default
+The server starts **read-only**: the tools that create, update or delete elements, labels or project items, build or
+package are not listed, and a call to one says so. Read, explain, analyze and propose the change instead (what to change,
+where, and the tool that would make it). To make changes the user turns on **Allow changes** (${enable}); the server
+restarts with the change tools. Changes still go to custom models only, with the user's permission, never in production.
 
 ## Guide topics (\`xpp_get_guide\`)
 ${topics.join('\n')}
 
-## Status
-\`fno-studio status\` (in the plugin's \`bin/\`) shows the configuration, project, rules and server version the MCP server uses.
-`;
+${desktop ? '' : `## Status
+\`fno-studio status\` (in the plugin's \`bin/\`) shows the configuration, project, rules, mode and server version the MCP server uses.
+`}`;
 }
 
 const outputs = new Map(agents.map(a => [path.join(plugin, 'agents', `${a.id}.md`), agentFile(a)]));
 outputs.set(path.join(plugin, 'skills', 'fno-agents', 'SKILL.md'), routingSkill());
-outputs.set(path.join(plugin, 'skills', 'xpp', 'SKILL.md'), xppSkill());
+outputs.set(path.join(plugin, 'skills', 'xpp', 'SKILL.md'), xppSkill('code'));
+// Claude Desktop: the skill is uploaded on its own (desktop/build.js zips it); no subagents there.
+outputs.set(path.join(root, 'desktop', 'skills', 'xpp', 'SKILL.md'), xppSkill('desktop'));
 
 if (problems.length) {
     console.error(problems.join('\n'));
@@ -204,7 +224,7 @@ if (check) {
         console.error('Out of date (run node scripts/gen-agents.js):\n  ' + stale.join('\n  '));
         process.exit(1);
     }
-    console.log(`${agents.length} agents and 2 skills up to date.`);
+    console.log(`${agents.length} agents and 3 skills up to date.`);
 } else {
-    console.log(stale.length ? 'Wrote:\n  ' + stale.join('\n  ') : `${agents.length} agents and 2 skills already up to date.`);
+    console.log(stale.length ? 'Wrote:\n  ' + stale.join('\n  ') : `${agents.length} agents and 3 skills already up to date.`);
 }

@@ -6,7 +6,12 @@
       "env": {
         "FNO_STUDIO_CONFIG": "${user_config.config}",
         "FNO_STUDIO_PROJECT": "${user_config.project}",
-        "FNO_STUDIO_RULES": "${user_config.rules}"
+        "FNO_STUDIO_RULES": "${user_config.rules}",
+        "FNO_STUDIO_PACKAGES": "${user_config.packagesFolder}",
+        "FNO_STUDIO_CUSTOM_FOLDER": "${user_config.customFolder}",
+        "FNO_STUDIO_XREF_SERVER": "${user_config.xrefServer}",
+        "FNO_STUDIO_XREF_DATABASE": "${user_config.xrefDatabase}",
+        "FNO_STUDIO_ALLOW_CHANGES": "${user_config.allowChanges}"
       }
     }
   }

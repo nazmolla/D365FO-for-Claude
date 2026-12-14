@@ -23,7 +23,9 @@ if (/org2f1d2adc/i.test(process.argv.join(' ') + (process.env.XPP_TEST_CONFIG ??
 }
 const patched = source.replace(original,
     `const child = spawn(process.execPath, [${JSON.stringify(launcher)}, 'serve'], { windowsHide: true, `
-    + `env: { ...process.env, XPP_CONFIG: config, XPP_PROJECT: '', XPP_SERVER_EXE: '', CLAUDE_PROJECT_DIR: ${JSON.stringify(path.join(root, '.scratch'))} } });\n`
+    + `env: { ...process.env, XPP_CONFIG: config, XPP_PROJECT: '', XPP_SERVER_EXE: '', FNO_STUDIO_PACKAGES: '', FNO_STUDIO_CONFIG: '', `
+    // The probes test the write defenses (ownership, traversal, scope), so changes are allowed; e2e.js covers read-only.
+    + `FNO_STUDIO_ALLOW_CHANGES: 'true', CLAUDE_PROJECT_DIR: ${JSON.stringify(path.join(root, '.scratch'))} } });\n`
     + "child.stderr.on('data', d => { if (/^\\[fno-studio\\]/m.test(String(d))) process.stderr.write(String(d)); });");
 
 fs.mkdirSync(path.join(root, '.scratch'), { recursive: true });

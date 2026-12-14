@@ -1,0 +1,262 @@
+{
+  "manifest_version": "0.3",
+  "name": "fno-studio",
+  "display_name": "F&O Studio",
+  "version": "0.1.0",
+  "description": "Dynamics 365 Finance & Operations for functional consultants: ask how standard processes, security and licenses work, straight from your environment's metadata. Read-only by default.",
+  "long_description": "F&O Studio answers Dynamics 365 Finance & Operations questions from the application's own metadata, the way Microsoft's development tools read it: how a standard process, table, form or menu item works, which security roles, duties and privileges grant access and what license they need, where a field's data comes from and which code writes it, what changed in your own models, and which standard objects are deprecated.\n\nIt runs on Windows next to a D365FO development environment (a unified developer environment's downloaded metadata, or a cloud-hosted/VHD environment). Two ways to start: connect to your environment with the F&O Studio setup tool (coming) or with F&O Studio for VS Code / Visual Studio, which register the metadata; or give the folders in the settings (PackagesLocalDirectory, optionally your custom metadata folder and the cross-reference database).\n\n**Read-only by default**: nothing is created, changed, built or deleted. Turn on **Allow changes** in the settings for development work (custom models only, with your permission). No Visual Studio or VS Code needed.\n\nThe server (F&O Studio's XppVsCode.Server.exe, no Microsoft binaries) is downloaded from the F&O Studio GitHub release on first start and checked against its SHA-256. For live data and forms, add Microsoft's Dynamics 365 ERP MCP server next to it.",
+  "author": {
+    "name": "Mohamed Nazmi",
+    "url": "https://github.com/nazmolla"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nazmolla/D365FO-for-Claude.git"
+  },
+  "homepage": "https://github.com/nazmolla/D365FO-for-Claude",
+  "documentation": "https://github.com/nazmolla/D365FO-for-Claude#readme",
+  "support": "https://github.com/nazmolla/D365FO-for-Claude/issues",
+  "license": "Apache-2.0",
+  "keywords": [
+    "dynamics365",
+    "finance-operations",
+    "d365fo",
+    "x++",
+    "erp",
+    "functional-consultant"
+  ],
+  "server": {
+    "type": "node",
+    "entry_point": "launcher/launcher.js",
+    "mcp_config": {
+      "command": "node",
+      "args": [
+        "${__dirname}/launcher/launcher.js",
+        "serve"
+      ],
+      "env": {
+        "FNO_STUDIO_HOST": "claude-desktop",
+        "FNO_STUDIO_PACKAGES": "${user_config.packagesFolder}",
+        "FNO_STUDIO_CUSTOM_FOLDER": "${user_config.customFolder}",
+        "FNO_STUDIO_XREF_SERVER": "${user_config.xrefServer}",
+        "FNO_STUDIO_XREF_DATABASE": "${user_config.xrefDatabase}",
+        "FNO_STUDIO_CONFIG": "${user_config.config}",
+        "FNO_STUDIO_PROJECT": "${user_config.project}",
+        "FNO_STUDIO_RULES": "${user_config.rules}",
+        "FNO_STUDIO_ALLOW_CHANGES": "${user_config.allowChanges}"
+      }
+    }
+  },
+  "compatibility": {
+    "platforms": [
+      "win32"
+    ],
+    "runtimes": {
+      "node": ">=20.0.0"
+    }
+  },
+  "user_config": {
+    "packagesFolder": {
+      "type": "directory",
+      "title": "PackagesLocalDirectory",
+      "description": "Start from folders: the folder with Microsoft's packages and bin\\ (UDE: %LOCALAPPDATA%\\Microsoft\\Dynamics365\\<version>\\PackagesLocalDirectory). Leave empty to use the configuration file or the environment you connected to.",
+      "required": false
+    },
+    "customFolder": {
+      "type": "directory",
+      "title": "Custom metadata folder",
+      "description": "Optional, with PackagesLocalDirectory: the folder with your own models.",
+      "required": false
+    },
+    "xrefServer": {
+      "type": "string",
+      "title": "Cross-reference SQL Server",
+      "description": "Optional, with PackagesLocalDirectory: SQL Server of the cross-reference database. Empty with a database name: (LocalDB)\\MSSQLLocalDB.",
+      "required": false,
+      "default": ""
+    },
+    "xrefDatabase": {
+      "type": "string",
+      "title": "Cross-reference database",
+      "description": "Optional, with PackagesLocalDirectory: the cross-reference database name. Without it, where-used questions can't be answered.",
+      "required": false,
+      "default": ""
+    },
+    "config": {
+      "type": "file",
+      "title": "Configuration file",
+      "description": "Instead of the folders: an XPPConfig .json file. Empty and no folders: the environment you connected to (registry CurrentMetadataConfig) or the local AOS.",
+      "required": false
+    },
+    "project": {
+      "type": "file",
+      "title": "X++ project (.rnrproj)",
+      "description": "Optional: the project to work in (developers).",
+      "required": false
+    },
+    "rules": {
+      "type": "file",
+      "title": "Team rules file",
+      "description": "Optional: a Markdown file with your team's rules (naming, prefixes, patterns).",
+      "required": false
+    },
+    "allowChanges": {
+      "type": "boolean",
+      "title": "Allow changes",
+      "description": "Off (default): read-only, nothing is created, changed, deleted, built or packaged. On: the change tools are available (custom models only, with your permission).",
+      "required": false,
+      "default": false
+    }
+  },
+  "tools": [
+    {
+      "name": "xpp_read_object",
+      "description": "Reads a D365FO X++ object by type and name using the MetaModel API."
+    },
+    {
+      "name": "xpp_find_object",
+      "description": "Searches for D365FO metadata objects by name across all loaded models and packages using the MetaModel API."
+    },
+    {
+      "name": "xpp_list_objects",
+      "description": "Lists a HANDFUL of D365FO metadata objects whose names contain a specific substring."
+    },
+    {
+      "name": "xpp_list_model_objects",
+      "description": "Lists the objects contained in ONE D365FO model, fast (reads the model's metadata index on disk without loading the metadata)."
+    },
+    {
+      "name": "xpp_find_references",
+      "description": "Where-used: finds every object and member that USES or REFERENCES a given object, or one specific method/field of it (memberName)."
+    },
+    {
+      "name": "xpp_find_examples",
+      "description": "Finds standard (Microsoft) implementations to learn from, reuse or copy - the first step of every X++ design."
+    },
+    {
+      "name": "xpp_analyze_security",
+      "description": "Security and license analysis of the metadata (all packages, no environment needed)."
+    },
+    {
+      "name": "xpp_get_guide",
+      "description": "The full F&O Studio development guide, one section per topic (the core instructions you have are its summary and list the topics): rules with examples and code templates for ownership, the extensio..."
+    },
+    {
+      "name": "xpp_find_message_source",
+      "description": "Finds the X++ code that raises a message (error, warning or info text)."
+    },
+    {
+      "name": "xpp_search_code",
+      "description": "Searches the X++ source of every package (standard and custom): method code and declarations of classes, tables, forms, views, data entities, queries and maps."
+    },
+    {
+      "name": "xpp_get_model_info",
+      "description": "Returns information about a D365FO model: name, publisher, version, layer, package, dependencies, and (for custom models) description, customization level, InternalsVisibleTo friend packages, depen..."
+    },
+    {
+      "name": "xpp_list_models",
+      "description": "Lists all D365FO models in the current environment with their editability status."
+    },
+    {
+      "name": "xpp_read_label",
+      "description": "Reads labels from a D365FO label file using the Label API."
+    },
+    {
+      "name": "xpp_list_project_items",
+      "description": "Lists all items in the active D365FO project (.rnrproj) in the workspace."
+    },
+    {
+      "name": "xpp_get_environment",
+      "description": "Returns D365FO development environment information, including metadata folders, active project, and active model name/ID/layer."
+    },
+    {
+      "name": "xpp_search_docs",
+      "description": "Searches Microsoft Learn documentation for D365FO, X++ language, extensibility, and technical references."
+    },
+    {
+      "name": "xpp_validate_object",
+      "description": "Validates that a D365FO object exists, is added to the active D365FO project, and has the expected metadata."
+    },
+    {
+      "name": "xpp_get_form_layout",
+      "description": "Shows the EFFECTIVE layout of a form: the base form with ALL its existing extensions applied (using D365FO's own extension applier)."
+    },
+    {
+      "name": "xpp_select_project",
+      "description": "Lists the D365FO projects (.rnrproj) that can be opened, or makes one the active project for all tools and loads it in the current VS Code workspace view (new objects are added to it, scope=project..."
+    },
+    {
+      "name": "xpp_diff_changes",
+      "description": "Lists the elements of your models that changed in Git: uncommitted changes, and with baseBranch also what the current branch changed since it left that branch (added, modified, deleted, renamed)."
+    },
+    {
+      "name": "xpp_check_best_practice",
+      "description": "Runs the X++ best-practice rules (xppbp, the checks Visual Studio runs and the ones partner code reviews use) on a custom model and returns every warning and error with element, member, line, rule..."
+    },
+    {
+      "name": "xpp_find_deprecations",
+      "description": "Upgrade readiness of a model: (1) every place its code uses a class, table or method marked [SysObsolete], with the attribute's message (often the replacement to use) and whether it is marked as an..."
+    },
+    {
+      "name": "xpp_analyze_trace",
+      "description": "Analyzes a trace (.etl) taken in the web client (Settings > Trace) or with the trace tools."
+    },
+    {
+      "name": "xpp_analyze_performance",
+      "description": "Static performance review of the X++ methods of a class, table or form (no environment needed): queries and row-by-row insert/update/delete inside loops, select firstonly inside while select (use a..."
+    },
+    {
+      "name": "xpp_check_conformance",
+      "description": "Checks every element of a model against how Microsoft builds the same element types: the rules xpp_create_object/xpp_update_object apply today, Microsoft's metadata validators, and defects older F&..."
+    },
+    {
+      "name": "xpp_get_object_type_schema",
+      "description": "Returns a generated JSON schema for a D365FO metadata object type based on reflective type inspection."
+    },
+    {
+      "name": "xpp_get_tool_schema",
+      "description": "Tool search: returns the full definition (description with its rules, input schema) of the tools you name, or finds tools by keywords."
+    },
+    {
+      "name": "xpp_get_report_design",
+      "description": "Reads an SSRS report: its designs, datasets with fields and types, parameters, and for a precision design the page geometry, every report item with its position in mm on the page (as designed, befo..."
+    },
+    {
+      "name": "xpp_render_report",
+      "description": "Renders a precision design with Microsoft's SSRS report engine (the engine behind the Report Viewer; same hard page layout as PDF and print) using sample or given data, and returns the pages as ima..."
+    },
+    {
+      "name": "xpp_measure_image",
+      "description": "Measures a scanned or photographed form (PNG, JPEG, TIFF, BMP) for a precision report design: calibrates the scale (whole sheet of a paper size, scan dpi, or two reference points), straightens it,..."
+    },
+    {
+      "name": "xpp_compare_layout",
+      "description": "Compares a rendered report page with a scanned sample of the form: places the calibrated scan on the report's page, renders the design with Microsoft's report engine, and returns an overlay (scan i..."
+    },
+    {
+      "name": "xpp_describe_data_model",
+      "description": "Describes a D365FO table, view or data entity for BI, analytics and Fabric/Synapse Link lineage in one bounded call: resolved business labels and HelpText in the chosen language, TableGroup, SaveDa..."
+    },
+    {
+      "name": "xpp_generate_data_dictionary",
+      "description": "Generates a client-ready reporting data dictionary (Markdown or CSV) for one or more F&O tables, data entities, or a model: business names (resolved labels in the chosen language), HelpText descrip..."
+    },
+    {
+      "name": "xpp_plan_fabric_link",
+      "description": "Plans table-first Link to Microsoft Fabric (Delta Parquet / OneLake) or Azure Synapse Link for Dataverse sync: resolves physical F&O tables from tables, data entities, forms, Entity Store aggregate..."
+    },
+    {
+      "name": "xpp_assess_bi_migration",
+      "description": "Assesses BYOD (Bring Your Own Database) and Entity Store (AxDW / Power BI Embedded) assets for migration to Microsoft Fabric, keeping the two F&O pathways strictly separate: Track A inventories Dat..."
+    },
+    {
+      "name": "xpp_generate_semantic_model",
+      "description": "Generates a star-schema semantic model in Microsoft's standard PBIP/TMDL format (database.tmdl, model.tmdl, expressions.tmdl, relationships.tmdl, tables/*.tmdl) from physical F&O tables (preferred..."
+    },
+    {
+      "name": "xpp_draft_bi_security",
+      "description": "Drafts row-level security for BI from F&O security roles: Power BI TMDL roles (roles/*.tmdl) plus a hidden 'Security User Company' bridge table, and Microsoft Fabric Data Warehouse / SQL analytics..."
+    }
+  ],
+  "tools_generated": true
+}

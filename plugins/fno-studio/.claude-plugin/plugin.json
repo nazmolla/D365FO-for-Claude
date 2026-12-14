@@ -1,7 +1,7 @@
 {
   "name": "fno-studio",
   "version": "0.1.0",
-  "description": "Dynamics 365 Finance & Operations X++ development for Claude Code: metadata, cross-references, build and the F&O Studio agents, through the F&O Studio MCP server.",
+  "description": "Dynamics 365 Finance & Operations for functional consultants and developers: explain standard processes, security and licenses, data questions, tests and reconciliations from the application's metadata. Read-only by default. No Visual Studio or VS Code needed.",
   "author": {
     "name": "Mohamed Nazmi",
     "url": "https://github.com/nazmolla"
@@ -9,12 +9,36 @@
   "homepage": "https://github.com/nazmolla/D365FO-for-Claude",
   "repository": "https://github.com/nazmolla/D365FO-for-Claude",
   "license": "Apache-2.0",
-  "keywords": ["dynamics365", "finance-operations", "x++", "d365fo", "erp"],
+  "keywords": ["dynamics365", "finance-operations", "x++", "d365fo", "erp", "functional-consultant"],
   "userConfig": {
+    "packagesFolder": {
+      "type": "string",
+      "title": "PackagesLocalDirectory (folders mode)",
+      "description": "Folder with Microsoft's packages and bin\\ (e.g. %LOCALAPPDATA%\\Microsoft\\Dynamics365\\<version>\\PackagesLocalDirectory). Set it to start from folders; F&O Studio writes its own configuration. Empty: use a configuration (below, XPP_CONFIG or the active one).",
+      "default": ""
+    },
+    "customFolder": {
+      "type": "string",
+      "title": "Custom metadata folder (folders mode)",
+      "description": "Folder with your own models (ModelStoreFolder). Optional; empty: standard metadata only.",
+      "default": ""
+    },
+    "xrefServer": {
+      "type": "string",
+      "title": "Cross-reference SQL Server (folders mode)",
+      "description": "SQL Server of the cross-reference database. Optional; empty with a database name: (LocalDB)\\MSSQLLocalDB.",
+      "default": ""
+    },
+    "xrefDatabase": {
+      "type": "string",
+      "title": "Cross-reference database (folders mode)",
+      "description": "Name of the cross-reference database (e.g. XRef_<org><version>). Optional; without it where-used answers are unavailable.",
+      "default": ""
+    },
     "config": {
       "type": "string",
       "title": "D365FO configuration",
-      "description": "XPPConfig file (path or file name) or configuration name. Empty: XPP_CONFIG, else Visual Studio's active configuration (registry CurrentMetadataConfig).",
+      "description": "XPPConfig file (path or file name) or configuration name. Empty: the folders above, else XPP_CONFIG, else the active configuration (registry CurrentMetadataConfig).",
       "default": ""
     },
     "project": {
@@ -28,6 +52,12 @@
       "title": "Team rules file",
       "description": "Markdown file with the team's agent rules (naming, prefixes, patterns). Empty: .xpp/agent-rules.md in the project folder when it exists.",
       "default": ""
+    },
+    "allowChanges": {
+      "type": "boolean",
+      "title": "Allow changes",
+      "description": "Off (default): read-only, Claude reads and explains but creates, changes, deletes, builds and packages nothing. On: the change tools are available (custom models only, with your permission).",
+      "default": false
     }
   }
 }
