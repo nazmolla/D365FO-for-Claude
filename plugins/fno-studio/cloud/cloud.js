@@ -786,7 +786,10 @@ var JobPollMs = 15e3;
 function zipName(pkg) {
   return `${pkg}_1_0_0_1_managed.zip`;
 }
-function moduleDefinition(pkg, dbSync, now = /* @__PURE__ */ new Date()) {
+function dbSyncArgument(dbSync, modules) {
+  return dbSync === "Module" ? JSON.stringify({ Modules: modules }) : "";
+}
+function moduleDefinition(pkg, dbSync, now = /* @__PURE__ */ new Date(), modules = [pkg]) {
   const timestamp = new Date(now.getTime());
   timestamp.setUTCFullYear(timestamp.getUTCFullYear() - 10);
   const pad = (n) => String(n).padStart(2, "0");
@@ -799,7 +802,7 @@ function moduleDefinition(pkg, dbSync, now = /* @__PURE__ */ new Date()) {
     CorrelationID: (0, import_crypto2.randomUUID)(),
     ClientID: os.hostname(),
     OrganizationID: "00000000-0000-0000-0000-000000000000",
-    DBSync: { SyncKind: dbSync, Arguments: "" },
+    DBSync: { SyncKind: dbSync, Arguments: dbSyncArgument(dbSync, modules) },
     Versions: { Platform: "0.0.0.0", Application: "0.0.0.0", Compiler: "0.0.0.0", PackageVersion: packageVersion(now) },
     AdditionalData: {}
   }, void 0, 2);
@@ -1011,6 +1014,7 @@ async function deployPackages(dv, packages, dbSync, options = {}) {
   const { signal } = options;
   await ensureErpLinked(dv, signal);
   await ensureEnvironmentReady(dv, "deployment", signal);
+  const modules = packages.map((pkg) => pkg.name);
   const work = path5.join(os.tmpdir(), "xpp-vscode-deploy", String(Date.now()));
   await import_fs4.promises.mkdir(work, { recursive: true });
   try {
@@ -1019,16 +1023,14 @@ async function deployPackages(dv, packages, dbSync, options = {}) {
       const fileName = zipName(pkg.name);
       const file = path5.join(work, fileName);
       say(options, `Packaging ${pkg.name} from ${pkg.folder}\u2026`);
-      await zipPackage(pkg, moduleDefinition(pkg.name, dbSync), file);
+      await zipPackage(pkg, moduleDefinition(pkg.name, dbSync, /* @__PURE__ */ new Date(), modules), file);
       const size = (await import_fs4.promises.stat(file)).size;
       const created = await dv.send("POST", "msprov_fnopackages", {
         msprov_name: fileName,
         msprov_buildtype: BuildTypeFull,
         msprov_packagetype: PackageTypeDev,
         msprov_dbsyncoptions: DbSyncValue[dbSync],
-        // Empty, as Visual Studio sends it: the environment syncs the modules of the package. A module list
-        // here reaches the environment's setup, which fails on it (see syncDatabase).
-        msprov_dbsyncvalue: ""
+        msprov_dbsyncvalue: dbSyncArgument(dbSync, modules)
       }, {}, signal);
       const rowId = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i.exec(created.headers.get("OData-EntityId") ?? "")?.[1];
       if (!rowId) {
