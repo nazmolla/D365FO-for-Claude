@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "fno-cloud",
   "display_name": "F&O Studio Cloud",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Dynamics 365 Finance & Operations environment tools for F&O Studio: status and sign-in check (Azure CLI), connect a unified developer environment, deploy, tests and, when you turn it on, read-only business data.",
   "long_description": "The environment half of F&O Studio for Claude Desktop, installed next to the **F&O Studio** extension (an extension holds one MCP server, so the cloud tools are a second one). It uses **your own Azure CLI sign-in** (run `az login` in a terminal once; you sign in in your browser) and never signs in by itself. It sets this machine up for a unified developer environment (metadata download, cross-reference database, configuration) and makes it the active environment for F&O Studio, deploys built packages with a database sync, runs SysTest classes and polls long operations. With **Allow business data** on it also lists read-only SQL tools (just-in-time Reader credentials, kept in memory only and requested again after a restart; SELECT-only queries; BI reconciliation). **fno_status** shows the account, configuration, project, mode and server version.\n\nDeploy, sync, tests and database credentials run only on unified developer environments, never production, and only with your permission. Visual Studio's active configuration is left alone unless you ask. Not needed when you start F&O Studio from metadata folders only: then these tools answer NOT AVAILABLE.\n\nThe F&O Studio server it uses for data queries is downloaded from the F&O Studio GitHub release on first use and checked against its SHA-256.",
   "author": {
