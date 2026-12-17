@@ -21,8 +21,12 @@ let stale = 0;
 const textImports = {
     name: 'text-imports',
     setup(build) {
-        build.onResolve({ filter: /\?text$|\.css$/ }, args => ({ path: path.resolve(args.resolveDir, args.path.replace(/\?text$/, '')), namespace: 'text-import' }));
-        build.onLoad({ filter: /.*/, namespace: 'text-import' }, args => ({ contents: fs.readFileSync(args.path, 'utf8').replace(/\r\n/g, '\n'), loader: 'text' }));
+        // Repo-relative paths: esbuild writes the path into the bundle, which must not depend on the checkout folder.
+        build.onResolve({ filter: /\?text$|\.css$/ }, args => ({
+            path: path.relative(root, path.resolve(args.resolveDir, args.path.replace(/\?text$/, ''))).replace(/\\/g, '/'),
+            namespace: 'text-import',
+        }));
+        build.onLoad({ filter: /.*/, namespace: 'text-import' }, args => ({ contents: fs.readFileSync(path.join(root, args.path), 'utf8').replace(/\r\n/g, '\n'), loader: 'text' }));
     },
 };
 (async () => {
