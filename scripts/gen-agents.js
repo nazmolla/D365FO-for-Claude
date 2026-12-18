@@ -33,7 +33,7 @@ const cloudTools = require(path.join(plugin, 'cloud', 'cloud.js')).cloudTools({ 
 
 // Every server tool is classified, so a new upstream tool needs a decision here before read-only agents get it.
 const WriteTools = ['xpp_create_object', 'xpp_update_object', 'xpp_delete_object', 'xpp_apply_form_pattern', 'xpp_create_label',
-    'xpp_add_to_project', 'xpp_remove_from_project', 'xpp_build', 'xpp_package', 'xpp_set_report_design'];
+    'xpp_create_model', 'xpp_add_to_project', 'xpp_remove_from_project', 'xpp_build', 'xpp_package', 'xpp_set_report_design'];
 const ReadTools = ['xpp_read_object', 'xpp_find_object', 'xpp_list_objects', 'xpp_list_model_objects', 'xpp_find_references',
     'xpp_find_examples', 'xpp_analyze_security', 'xpp_get_guide', 'xpp_find_message_source', 'xpp_search_code', 'xpp_get_model_info',
     'xpp_list_models', 'xpp_read_label', 'xpp_list_project_items', 'xpp_get_environment', 'xpp_search_docs', 'xpp_validate_object',

@@ -789,6 +789,9 @@ function zipName(pkg) {
 function dbSyncArgument(dbSync, modules) {
   return dbSync === "Module" ? JSON.stringify({ Modules: modules }) : "";
 }
+function runnableDbSync(dbSync) {
+  return dbSync === "Module" ? "Full" : dbSync;
+}
 function moduleDefinition(pkg, dbSync, now = /* @__PURE__ */ new Date(), modules = [pkg]) {
   const timestamp = new Date(now.getTime());
   timestamp.setUTCFullYear(timestamp.getUTCFullYear() - 10);
@@ -1010,11 +1013,15 @@ function say(options, line) {
   options.log?.line(line);
   options.progress?.report(line.trim());
 }
-async function deployPackages(dv, packages, dbSync, options = {}) {
+async function deployPackages(dv, packages, requestedSync, options = {}) {
   const { signal } = options;
   await ensureErpLinked(dv, signal);
   await ensureEnvironmentReady(dv, "deployment", signal);
   const modules = packages.map((pkg) => pkg.name);
+  const dbSync = runnableDbSync(requestedSync);
+  if (dbSync !== requestedSync) {
+    say(options, `A module sync of ${modules.join(", ")} fails on the environment's setup; the deployment runs a full database sync instead.`);
+  }
   const work = path5.join(os.tmpdir(), "xpp-vscode-deploy", String(Date.now()));
   await import_fs4.promises.mkdir(work, { recursive: true });
   try {
@@ -1058,7 +1065,7 @@ async function deployPackages(dv, packages, dbSync, options = {}) {
 async function syncDatabase(dv, mode, modules, options = {}) {
   await ensureErpLinked(dv, options.signal);
   await ensureEnvironmentReady(dv, "database sync", options.signal);
-  if (mode === "Module") {
+  if (runnableDbSync(mode) !== mode) {
     say(options, `A module sync${modules.length ? ` of ${modules.join(", ")}` : ""} fails on the environment's setup; running a full sync instead.`);
   }
   const started = await dv.json("POST", "msprov_dbsynctofinopsasync", {
