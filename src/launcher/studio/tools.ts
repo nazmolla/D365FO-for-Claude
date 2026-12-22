@@ -5,6 +5,7 @@ import { refactorTools } from './refactor';
 import { productivityTools } from './productivity';
 import { reportTools } from './reports';
 import { scaffoldTools } from './scaffold';
+import { semanticModelTools } from './semanticModel';
 import { StudioTool } from './common';
 
 export * from './common';
@@ -20,5 +21,5 @@ export { parseSignature, testMethod } from './productivity';
  * launcher answers them and calls the server underneath (src/launcher/proxy.ts).
  */
 export function studioTools(): StudioTool[] {
-    return [...scaffoldTools, ...refactorTools, ...designerTools, ...insightTools, ...labelTools, ...manageTools, ...reportTools, ...productivityTools];
+    return [...scaffoldTools, ...refactorTools, ...designerTools, ...insightTools, ...labelTools, ...manageTools, ...reportTools, ...productivityTools, ...semanticModelTools];
 }

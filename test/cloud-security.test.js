@@ -51,10 +51,17 @@ test('security: data tools are not listed and not callable when allowData is off
         call(2, 'xpp_query_data', { sql: 'SELECT 1' }),
         call(3, 'xpp_request_database_credentials', { reason: 'probe the switch' }),
         call(4, 'xpp_reconcile_data', { checks: [] }),
+        call(5, 'fno_erp_find_entity_type', { search: 'customers' }),
     ]);
     const names = responses.get(1).result.tools.map((/** @type {any} */ t) => t.name);
-    assert.ok(!names.some((/** @type {string} */ n) => /data|credential/.test(n)), names.join(', '));
-    for (const id of [2, 3, 4]) assert.equal(responses.get(id).error.code, -32602, `request ${id}`);
+    const businessDataTools = new Set(['xpp_request_database_credentials', 'xpp_query_data', 'xpp_reconcile_data', 'xpp_database_insights',
+        'xpp_explain_plan', 'xpp_forget_database_credentials', 'xpp_list_odata_entities', 'xpp_read_odata_entity',
+        'fno_erp_find_entity_type', 'fno_erp_get_entity_metadata', 'fno_erp_find_records']);
+    assert.ok(!names.some((/** @type {string} */ n) => businessDataTools.has(n)), names.join(', '));
+    assert.ok(names.includes('xpp_compare_setup') && names.includes('xpp_validate_migration_data'),
+        'offline caller-supplied data utilities are independent of allowData');
+    assert.ok(names.includes('xpp_draft_playwright_test'), 'offline test drafting is independent of allowData');
+    for (const id of [2, 3, 4, 5]) assert.equal(responses.get(id).error.code, -32602, `request ${id}`);
 });
 
 test('security: non-SELECT SQL and Writer without an explicit request are refused before any environment work', async () => {
@@ -76,7 +83,7 @@ test('security: non-SELECT SQL and Writer without an explicit request are refuse
 test('security: every stdout line is a JSON-RPC message; logs go to stderr', async () => {
     const { out, err } = await session({}, [call(1, 'fno_operation_status', {}), { jsonrpc: '2.0', id: 2, method: 'nope' }]);
     for (const line of out.split('\n').filter(Boolean)) assert.equal(JSON.parse(line).jsonrpc, '2.0');
-    assert.match(err, /\[fno-cloud\] started: 10 tools, business data off, sign-in: Azure CLI/);
+    assert.match(err, /\[fno-cloud\] started: 17 tools, business data off, sign-in: Azure CLI/);
 });
 
 /**

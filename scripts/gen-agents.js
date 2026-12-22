@@ -29,7 +29,9 @@ const mcpTool = (/** @type {string} */ name) => `mcp__plugin_${PluginName}_${Ser
 const cloudTool = (/** @type {string} */ name) => `mcp__plugin_${PluginName}_${CloudServerName}__${name}`;
 // The fno-cloud server's tools, from the committed bundle (data tools included: they are listed when allowData is on).
 /** @type {string[]} */
-const cloudTools = require(path.join(plugin, 'cloud', 'cloud.js')).cloudTools({ options: { allowData: true } }).map((/** @type {{ name: string }} */ t) => t.name);
+const cloudTools = require(path.join(plugin, 'cloud', 'cloud.js')).cloudTools({
+    options: { allowData: true }, env: { FNO_STUDIO_ALLOW_FUNCTIONAL_CHANGES: 'true' },
+}).map((/** @type {{ name: string }} */ t) => t.name);
 
 // Every server tool is classified, so a new upstream tool needs a decision here before read-only agents get it.
 const WriteTools = ['xpp_create_object', 'xpp_update_object', 'xpp_delete_object', 'xpp_apply_form_pattern', 'xpp_create_label',
@@ -54,9 +56,13 @@ const BuiltInWriteTools = ['Write', 'Edit', 'NotebookEdit', 'Bash', 'PowerShell'
 const CloudTools = { xppDeploy: 'xpp_deploy', xppRunTests: 'xpp_run_tests', xppQueryData: 'xpp_query_data', xppReconcileData: 'xpp_reconcile_data' };
 // fno-cloud tools that change the environment or this machine's setup: read-only agents don't get them. Requesting
 // Reader database credentials stays allowed (read-only agents query data with them).
-const CloudWriteTools = ['xpp_deploy', 'xpp_run_tests', 'xpp_connect_environment', 'xpp_select_environment', 'fno_configure', 'xpp_application_versions'];
-const CloudReadTools = ['fno_status', 'xpp_environments', 'xpp_environment_status', 'fno_operation_status', 'xpp_request_database_credentials',
-    'xpp_query_data', 'xpp_reconcile_data', 'xpp_database_insights', 'xpp_explain_plan', 'xpp_forget_database_credentials'];
+const CloudWriteTools = ['xpp_deploy', 'xpp_run_tests', 'xpp_connect_environment', 'xpp_select_environment', 'fno_configure', 'xpp_application_versions',
+    'xpp_plan_configuration_change', 'xpp_apply_configuration_change', 'xpp_plan_browser_test', 'xpp_run_browser_test'];
+const CloudReadTools = ['fno_status', 'fno_erp_mcp_status', 'xpp_environments', 'xpp_environment_status', 'fno_operation_status', 'xpp_request_database_credentials',
+    'xpp_query_data', 'xpp_reconcile_data', 'xpp_database_insights', 'xpp_explain_plan', 'xpp_forget_database_credentials',
+    'xpp_list_odata_entities', 'xpp_read_odata_entity', 'fno_erp_find_entity_type', 'fno_erp_get_entity_metadata',
+    'fno_erp_find_records', 'xpp_compare_setup', 'xpp_validate_migration_data', 'xpp_validate_migration_csv',
+    'xpp_inspect_rsat_parameters', 'xpp_inspect_task_recording', 'xpp_draft_playwright_test'];
 
 const problems = [];
 const byId = new Map(agents.map(a => [a.id, a]));
@@ -241,6 +247,11 @@ outputs.set(path.join(plugin, 'skills', 'fno-agents', 'SKILL.md'), routingSkill(
 outputs.set(path.join(plugin, 'skills', 'xpp', 'SKILL.md'), xppSkill('code'));
 // Claude Desktop: the skill is uploaded on its own (desktop/build.js zips it); no subagents there.
 outputs.set(path.join(root, 'desktop', 'skills', 'xpp', 'SKILL.md'), xppSkill('desktop'));
+// These functional skills are authored in the plugin; Desktop ships the same playbooks.
+for (const skill of ['functional-testing', 'functional-investigation']) {
+    outputs.set(path.join(root, 'desktop', 'skills', skill, 'SKILL.md'),
+        fs.readFileSync(path.join(plugin, 'skills', skill, 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n'));
+}
 
 if (problems.length) {
     console.error(problems.join('\n'));
@@ -270,7 +281,7 @@ if (check) {
         console.error('Out of date (run node scripts/gen-agents.js):\n  ' + stale.join('\n  '));
         process.exit(1);
     }
-    console.log(`${agents.length} agents and 3 skills up to date.`);
+    console.log(`${agents.length} agents and skills up to date.`);
 } else {
-    console.log(stale.length ? 'Wrote:\n  ' + stale.join('\n  ') : `${agents.length} agents and 3 skills already up to date.`);
+    console.log(stale.length ? 'Wrote:\n  ' + stale.join('\n  ') : `${agents.length} agents and skills already up to date.`);
 }

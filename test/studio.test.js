@@ -77,6 +77,7 @@ test('proxy: adds studio tools to tools/list, hides change tools read-only, answ
         const names = sentToClient[0].result.tools.map((/** @type {any} */ t) => t.name);
         assert.ok(names.includes('xpp_read_object'));
         assert.ok(names.includes('xpp_element_tree'));
+        assert.ok(names.includes('xpp_semantic_model_files'));
         assert.equal(names.includes('xpp_scaffold'), !readOnly);
 
         // A studio tool: its bridge request goes to the server with an internal id; the answer never reaches the client.
@@ -105,6 +106,207 @@ test('proxy: adds studio tools to tools/list, hides change tools read-only, answ
         proxy.fromClient(JSON.stringify({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'xpp_read_object', arguments: {} } }));
         await new Promise(r => setImmediate(r));
         assert.equal(sentToServer[sentToServer.length - 1].id, 4);
+        proxy.close();
+    }
+});
+
+/** @param {Record<string, string>} [files] @returns {any} */
+function semanticResult(files = { 'database.tmdl': 'database XvsDemo\n', 'tables/Demo Groups.tmdl': 'table Groups\n' }) {
+    return {
+        success: true, modelName: 'XvsDemo', language: 'en-US', mode: 'import', tableCount: 1,
+        fileCount: Object.keys(files).length, files,
+        relationships: [{ fromTable: 'Demo Groups', toTable: 'Company', isActive: false }],
+        skippedRelationships: ['XvsDemoGroup.Other: field is not a column.'],
+        summary: 'Source: XvsDemoGroup metadata. Omitted 3 columns; composite relationship inactive.',
+        warnings: ['Review company filtering; not equivalent to F&O security.'],
+    };
+}
+
+test('semantic handoff: read-only list and exact >35K file reassembly, with provenance and no other actions', async () => {
+    const text = 'table Groups\r\n' + 'Name "quoted" \\ \u0000 😀 字\n'.repeat(7000);
+    const generated = semanticResult({ 'database.tmdl': '', 'tables/Demo Groups.tmdl': text });
+    const ctx = fakeContext({ generate_semantic_model: () => generated }, { readOnly: true });
+    const handoff = tool('xpp_semantic_model_files');
+    assert.ok(!handoff.changes);
+    const args = { tables: ['XvsDemoGroup'], mode: 'import' };
+    const list = JSON.parse(await handoff.handler({ ...args, maxCount: 1 }, ctx));
+    assert.equal(list.total, 2);
+    assert.equal(list.nextOffset, 1);
+    assert.deepEqual(list.files, [{ fileName: 'database.tmdl', length: 0 }]);
+    assert.equal(list.source.configuration, ctx.configFile);
+    assert.equal(list.source.action, 'generate_semantic_model');
+    assert.deepEqual(list.source.parameters.tables, args.tables);
+    assert.match(list.safety, /not equivalent RLS/);
+    const next = JSON.parse(await handoff.handler({ ...args, offset: list.nextOffset, revision: list.revision }, ctx));
+    assert.deepEqual(next.files, [{ fileName: 'tables/Demo Groups.tmdl', length: text.length }]);
+    assert.equal(next.nextOffset, null);
+    let offset = 0, assembled = '', pages = 0;
+    do {
+        const raw = await handoff.handler({ ...args, view: 'file', fileName: 'tables/Demo Groups.tmdl',
+            offset, maxCount: 16000, revision: list.revision }, ctx);
+        assert.ok(typeof raw === 'string');
+        assert.ok(Buffer.byteLength(JSON.stringify({ content: [{ type: 'text', text: raw }], isError: false })) <= studio.MaxOutputChars);
+        const chunk = JSON.parse(raw);
+        assert.equal(chunk.offset, offset);
+        assert.equal(chunk.total, text.length);
+        assert.equal(chunk.unit, 'UTF-16 code units');
+        assert.ok(chunk.text.length > 0);
+        assembled += chunk.text;
+        if (chunk.nextOffset === null) break;
+        assert.equal(chunk.nextOffset, offset + chunk.text.length);
+        offset = chunk.nextOffset;
+        assert.ok(++pages < 1000);
+    } while (true);
+    assert.equal(assembled, text);
+    assert.ok(pages > 2);
+    const empty = JSON.parse(await handoff.handler({ ...args, view: 'file', fileName: 'database.tmdl' }, ctx));
+    assert.equal(empty.text, '');
+    assert.equal(empty.nextOffset, null);
+    const eof = JSON.parse(await handoff.handler({ ...args, view: 'file', fileName: 'tables/Demo Groups.tmdl',
+        offset: text.length, revision: list.revision }, ctx));
+    assert.equal(eof.text, '');
+    assert.equal(eof.nextOffset, null);
+    assert.ok(ctx.calls.every((/** @type {any} */ c) => c.action === 'generate_semantic_model'));
+    assert.deepEqual(ctx.calls[0].body, { tables: ['XvsDemoGroup'], entities: [], measurements: [],
+        modelName: 'FnOSemanticModel', language: 'en-US', mode: 'import', includeEnumTables: true });
+});
+
+test('semantic handoff: complete resumable metadata retains omissions, relationships, warnings and unknown fields', async () => {
+    const generated = semanticResult();
+    generated.summary += '\nOmitted columns.\n'.repeat(5000);
+    generated.sourceProvenance = { tables: ['XvsDemoGroup'], measurement: 'XvsDemoMeasurement' };
+    const ctx = fakeContext({ generate_semantic_model: () => generated });
+    const handoff = tool('xpp_semantic_model_files');
+    const args = { entities: ['XvsDemoEntity'], measurements: ['XvsDemoMeasurement'], mode: 'directLake', includeEnumTables: false };
+    let offset = 0, assembled = '', revision;
+    do {
+        const raw = await handoff.handler({ ...args, view: 'metadata', offset, revision, maxCount: 16000 }, ctx);
+        assert.ok(typeof raw === 'string' && raw.length <= studio.MaxOutputChars);
+        const page = JSON.parse(raw);
+        assembled += page.text;
+        revision = page.revision;
+        if (page.nextOffset === null) break;
+        assert.equal(page.nextOffset, offset + page.text.length);
+        offset = page.nextOffset;
+    } while (true);
+    const { files, success, ...expected } = generated;
+    assert.deepEqual(JSON.parse(assembled), expected);
+    assert.equal(ctx.calls[0].body.includeEnumTables, false);
+    assert.equal(ctx.calls[0].body.mode, 'directLake');
+});
+
+test('semantic handoff: rejects traversal, extra actions/paths and invalid parameters before bridge calls', async () => {
+    const handoff = tool('xpp_semantic_model_files');
+    const ctx = fakeContext();
+    for (const bad of [
+        {}, { tables: 'XvsDemoGroup' }, { tables: [null] }, { tables: [''] }, { tables: ['../x'] },
+        { tables: Array(31).fill('XvsDemoGroup') }, { entities: Array(30).fill('XvsE'), measurements: ['XvsM'] },
+        ...[-1, 0, 1.5, '5', NaN, Infinity, 16001, null].map(maxCount => ({ tables: ['XvsDemoGroup'], maxCount })),
+        ...[-1, 0.1, '1', Infinity, Number.MAX_SAFE_INTEGER + 1, null].map(offset => ({ tables: ['XvsDemoGroup'], offset })),
+        { tables: ['XvsDemoGroup'], offset: 1 }, { tables: ['XvsDemoGroup'], maxCount: 101 },
+        { tables: ['XvsDemoGroup'], revision: 'bad' }, { tables: ['XvsDemoGroup'], view: 'write' },
+        { tables: ['XvsDemoGroup'], mode: 'directQuery' }, { tables: ['XvsDemoGroup'], includeEnumTables: 'false' },
+        { tables: ['XvsDemoGroup'], modelName: 3 }, { tables: ['XvsDemoGroup'], language: '../en-US' },
+        { tables: ['XvsDemoGroup'], action: 'delete_object' }, { tables: ['XvsDemoGroup'], outputPath: 'C:\\x' },
+        { tables: ['XvsDemoGroup'], fileName: 'database.tmdl' },
+        ...['../database.tmdl', 'tables/../database.tmdl', '/database.tmdl', 'C:\\x', 'tables\\x', 'a//x', 'a/./x', 'a:\nx', 'x\u0000'].map(fileName =>
+            ({ tables: ['XvsDemoGroup'], view: 'file', fileName })),
+    ]) await assert.rejects(handoff.handler(bad, ctx));
+    assert.equal(ctx.calls.length, 0);
+});
+
+test('semantic handoff: exact own file names only, bounded offsets, revision mismatch and malformed/failed bridge results', async () => {
+    const handoff = tool('xpp_semantic_model_files');
+    const generated = semanticResult();
+    const ctx = fakeContext({ generate_semantic_model: () => generated });
+    const args = { tables: ['XvsDemoGroup'] };
+    const list = JSON.parse(await handoff.handler(args, ctx));
+    for (const fileName of ['unknown.tmdl', 'Database.tmdl', 'toString', '__proto__', ' database.tmdl']) {
+        await assert.rejects(handoff.handler({ ...args, view: 'file', fileName }, ctx), /Unknown generated/);
+    }
+    await assert.rejects(handoff.handler({ ...args, offset: 3, revision: list.revision }, ctx), /exceeds file count/);
+    await assert.rejects(handoff.handler({ ...args, view: 'file', fileName: 'database.tmdl', offset: 100, revision: list.revision }, ctx), /exceeds text length/);
+    generated.files['database.tmdl'] += 'changed';
+    await assert.rejects(handoff.handler({ ...args, revision: list.revision }, ctx), /revision changed/);
+    for (const result of [
+        null, 'not JSON', [], true, {}, { success: false, message: 'generation refused' },
+        { success: true, files: [] }, { success: true, files: {} },
+        semanticResult({ 'database.tmdl': /** @type {any} */ ({ text: 'not a string' }) }),
+        semanticResult({ '../secret': 'bad path' }),
+        { ...semanticResult(), fileCount: 99 }, { ...semanticResult(), tableCount: -1 },
+        { ...semanticResult(), summary: {} }, { ...semanticResult(), skippedRelationships: 'bad' },
+        { ...semanticResult(), warnings: 'bad' },
+    ]) {
+        await assert.rejects(handoff.handler(args, fakeContext({ generate_semantic_model: () => result })));
+    }
+    const circular = semanticResult();
+    circular.notes = [circular];
+    await assert.rejects(handoff.handler(args, fakeContext({ generate_semantic_model: () => circular })), /metadata JSON/);
+    await assert.rejects(handoff.handler(args, fakeContext({ generate_semantic_model: () => { throw new Error('offline'); } })), /offline/);
+    await assert.rejects(handoff.handler(args, fakeContext({ generate_semantic_model: () => ({ success: false, message: 'x'.repeat(100000) }) })),
+        (/** @type {Error} */ error) => error.message.length < 1100);
+});
+
+test('semantic handoff: serialized list pagination fits budget and Desktop manifest advertises read-only tool', async () => {
+    /** @type {Record<string, string>} */
+    const files = {};
+    for (let i = 0; i < 110; i++) files[`tables/${i}_${'字'.repeat(160)}.tmdl`] = '';
+    const ctx = fakeContext({ generate_semantic_model: () => semanticResult(files) });
+    const handoff = tool('xpp_semantic_model_files');
+    const found = [];
+    let offset = 0, revision;
+    do {
+        const raw = await handoff.handler({ tables: ['XvsDemoGroup'], offset, revision, maxCount: 100 }, ctx);
+        assert.ok(typeof raw === 'string');
+        assert.ok(Buffer.byteLength(JSON.stringify({ content: [{ type: 'text', text: raw }], isError: false })) <= studio.MaxOutputChars);
+        const page = JSON.parse(raw);
+        found.push(...page.files.map((/** @type {any} */ f) => f.fileName));
+        if (page.nextOffset === null) break;
+        assert.equal(page.nextOffset, offset + page.files.length);
+        offset = page.nextOffset;
+        revision = page.revision;
+    } while (true);
+    assert.deepEqual(found, Object.keys(files).sort());
+    const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'desktop', 'manifest.json'), 'utf8'));
+    const entry = manifest.tools.find((/** @type {any} */ t) => t.name === handoff.name);
+    assert.ok(entry);
+    const match = /^.*?[.!?](?=\s|$)/s.exec(handoff.description.trim());
+    assert.ok(match);
+    const sentence = match[0].replace(/\s+/g, ' ');
+    assert.equal(entry.description, sentence.length > 200 ? sentence.slice(0, 197).trimEnd() + '...' : sentence);
+});
+
+test('semantic handoff proxy: read-only tool uses full bridge JSON, not upstream truncated tools/call, and reports errors', async () => {
+    const toClient = new PassThrough(), toServer = new PassThrough();
+    /** @type {any[]} */
+    const requests = [];
+    /** @type {any[]} */
+    const answers = [];
+    launcher.readLines(toServer, (/** @type {string} */ line) => requests.push(JSON.parse(line)));
+    launcher.readLines(toClient, (/** @type {string} */ line) => answers.push(JSON.parse(line)));
+    const proxy = new launcher.StudioProxy(toClient, toServer, {
+        readOnly: true, services: { configFile: 'XvsDemo.json', git: async () => { throw new Error('No git access'); } }, log: () => {},
+    });
+    try {
+        const text = 'X'.repeat(50000) + 'complete tail';
+        for (const [id, fileName] of [[1, 'database.tmdl'], [2, 'missing.tmdl']]) {
+            proxy.fromClient(JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call',
+                params: { name: 'xpp_semantic_model_files', arguments: { tables: ['XvsDemoGroup'], view: 'file', fileName } } }));
+            await new Promise(r => setImmediate(r));
+            const request = requests[requests.length - 1];
+            assert.equal(request.method, 'xpp/bridge');
+            assert.equal(request.params.action, 'generate_semantic_model');
+            proxy.fromServer(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: JSON.stringify(semanticResult({ 'database.tmdl': text })) }));
+            await new Promise(r => setImmediate(r));
+        }
+        assert.equal(answers[0].result.isError, false);
+        const chunk = JSON.parse(answers[0].result.content[0].text);
+        assert.equal(chunk.total, 50013);
+        assert.equal(chunk.nextOffset, chunk.text.length);
+        assert.equal(answers[1].result.isError, true);
+        assert.match(answers[1].result.content[0].text, /Unknown generated/);
+        assert.equal(requests.length, 2);
+    } finally {
         proxy.close();
     }
 });

@@ -57,6 +57,7 @@ and show a preview first: apply (`apply: true`) only after the user agrees.
 - `xpp_preview_form`: Form preview (read-only): renders a form (base form with its extensions) the way the web client shows it, with the extension's own form renderer, to an HTML file (and a PNG screenshot when Microsoft Edge is installed) in outputFolder (default: a temp folder).
 - `xpp_generate_tests`: Generate SysTest Class: <Class>Test extends SysTestCase with an arrange/act/assert [SysTestMethod] per public method of a class (SysTestTarget set).
 - `xpp_run_snippet`: Run Snippet in Environment: saves X++ to run once (methods, one of them public static void main(Args _args); optional class members) as <Model>ScratchRunner in your model, and returns the steps to run it: build, deploy on a unified environment, then the SysClassRunner URL the user opens.
+- `xpp_semantic_model_files`: Power BI semantic-model handoff (read-only, no allowChanges needed): generates a draft from local F&O metadata using generate_semantic_model, without writing files or contacting Power BI, Fabric or a live environment.
 
 ## Guide topics (`xpp_get_guide`)
 - `ownership`: who owns the target; your own model vs standard/ISV; your own forms

@@ -16,6 +16,10 @@
     "desktop": "node desktop/build.js",
     "test": "node --test \"test/**/*.test.js\""
   },
+  "dependencies": {
+    "playwright-core": "1.58.2",
+    "saxes": "^6.0.0"
+  },
   "devDependencies": {
     "@types/node": "^20.19.43",
     "esbuild": "^0.28.2",

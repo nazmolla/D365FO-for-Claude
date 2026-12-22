@@ -5,13 +5,13 @@
     "url": "https://github.com/nazmolla"
   },
   "metadata": {
-    "description": "F&O Studio: Dynamics 365 Finance & Operations X++ development for Claude Code."
+    "description": "F&O Studio: Dynamics 365 Finance & Operations for functional consultants and developer support, in Claude Desktop and Claude Code."
   },
   "plugins": [
     {
       "name": "fno-studio",
       "source": "./plugins/fno-studio",
-      "description": "Dynamics 365 Finance & Operations X++ development: metadata, cross-references, build and the F&O Studio agents."
+      "description": "Dynamics 365 Finance & Operations: functional investigation, live reads, setup and migration checks, approved configuration and browser tests, traces, security and the F&O Studio agents."
     }
   ]
 }

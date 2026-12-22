@@ -171,8 +171,10 @@ test('protocol: initialize, tools/list without and with allowData, unknown and h
     assert.match(init.instructions, /own Azure CLI sign-in .* No tool signs in; never run az login/s);
     await off.mcp.handleLine(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }));
     const names = off.responses.get(2).result.tools.map((/** @type {any} */ t) => t.name);
-    assert.deepEqual(names, ['fno_status', 'fno_configure', 'xpp_environments', 'xpp_select_environment', 'xpp_environment_status',
-        'xpp_connect_environment', 'xpp_deploy', 'xpp_run_tests', 'fno_operation_status', 'xpp_application_versions']);
+    assert.deepEqual(names, ['fno_erp_mcp_status', 'fno_status', 'fno_configure', 'xpp_environments', 'xpp_select_environment', 'xpp_environment_status',
+        'xpp_connect_environment', 'xpp_deploy', 'xpp_run_tests', 'fno_operation_status', 'xpp_application_versions',
+        'xpp_compare_setup', 'xpp_validate_migration_data', 'xpp_validate_migration_csv', 'xpp_inspect_rsat_parameters', 'xpp_inspect_task_recording',
+        'xpp_draft_playwright_test']);
     for (const tool of off.responses.get(2).result.tools) {
         assert.ok(tool.description.length > 80, `${tool.name} has a description`);
         assert.equal(tool.inputSchema.type, 'object');
@@ -180,6 +182,20 @@ test('protocol: initialize, tools/list without and with allowData, unknown and h
     // A data tool can't be called when it is off: it is unknown, not just unlisted.
     const hidden = await off.call('xpp_query_data', { sql: 'SELECT 1' });
     assert.equal(hidden.error.code, -32602);
+    const hiddenOData = await off.call('xpp_list_odata_entities');
+    assert.equal(hiddenOData.error.code, -32602);
+    const hiddenErp = await off.call('fno_erp_find_entity_type', { search: 'customers' });
+    assert.equal(hiddenErp.error.code, -32602);
+    assert.match((await off.call('xpp_compare_setup')).text, /^INVALID INPUT:/,
+        'offline setup comparison is available without a configuration or allowData');
+    assert.match((await off.call('xpp_validate_migration_data')).text, /^INVALID INPUT:/,
+        'offline migration validation is available without a configuration or allowData');
+    assert.match((await off.call('xpp_validate_migration_csv')).text, /^INVALID INPUT:/,
+        'offline CSV validation is available without a configuration or allowData');
+    assert.match((await off.call('xpp_inspect_task_recording')).text, /^INVALID INPUT:/,
+        'offline recording inspection is available without a configuration or allowData');
+    assert.match((await off.call('xpp_draft_playwright_test')).text, /^INVALID INPUT:/,
+        'offline skipped-test drafting is available without a configuration or allowData');
     const bad = await off.call('xpp_deploy', { dbSync: 'Sometimes' });
     assert.equal(bad.isError, true);
     assert.match(bad.text, /^INVALID INPUT: "dbSync" must be one of Module, None, Full/);
@@ -193,8 +209,160 @@ test('protocol: initialize, tools/list without and with allowData, unknown and h
     const on = sandbox({ allowData: true });
     await on.mcp.handleLine(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }));
     const withData = on.responses.get(1).result.tools.map((/** @type {any} */ t) => t.name);
-    assert.equal(withData.length, 16);
+    assert.equal(withData.length, 28);
     assert.ok(['xpp_request_database_credentials', 'xpp_query_data', 'xpp_reconcile_data'].every(n => withData.includes(n)));
+    assert.ok(['xpp_list_odata_entities', 'xpp_read_odata_entity'].every(n => withData.includes(n)));
+    assert.ok(['fno_erp_find_entity_type', 'fno_erp_get_entity_metadata', 'fno_erp_find_records'].every(n => withData.includes(n)));
+});
+
+test('ERP MCP status is explicitly configured, uses only protocol checks, and does not expose a connector', async () => {
+    /** @type {{ url: string, method: string }[]} */
+    const requests = [];
+    /** @param {string} url @param {{body: string}} options */
+    const erpFetch = async (url, options) => {
+        const request = JSON.parse(options.body);
+        requests.push({ url, method: request.method });
+        if (request.method === 'notifications/initialized') return new Response(null, { status: 202 });
+        const result = request.method === 'initialize'
+            ? { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'test', version: '1' } }
+            : {};
+        return new Response(JSON.stringify({ jsonrpc: '2.0', id: request.id, result }), {
+            headers: { 'content-type': 'application/json' },
+        });
+
+    };
+    const box = sandbox({ overrides: { erpFetch } });
+    assert.equal((await box.call('fno_erp_mcp_status')).isError, true);
+    box.services.env.FNO_STUDIO_ERP_URL = 'https://contoso.operations.dynamics.com';
+    const result = await box.call('fno_erp_mcp_status');
+    assert.equal(result.isError, false);
+    assert.match(result.text, /does not connect Claude/);
+    assert.deepEqual(requests.map(r => r.method), ['initialize', 'notifications/initialized', 'ping']);
+    assert.ok(requests.every(r => r.url === 'https://contoso.operations.dynamics.com/mcp'));
+    assertNoSecrets(box);
+    stop(box);
+});
+
+test('functional actions require host opt-in and refuse mismatched or production targets before any mutation', async () => {
+    const box = sandbox({ allowData: true });
+    const names = () => cloud.cloudTools(box.services).map((/** @type {any} */ tool) => tool.name);
+    assert.ok(!names().includes('xpp_apply_configuration_change'));
+    box.services.env.FNO_STUDIO_ALLOW_FUNCTIONAL_CHANGES = 'true';
+    const missing = await box.call('xpp_apply_configuration_change', { planId: '00000000-0000-4000-8000-000000000000' });
+    assert.match(missing.text, /REFUSED:.*valid host-owned FNO_STUDIO_ERP_URL/);
+    box.services.env.FNO_STUDIO_ERP_URL = 'https://other.operations.dynamics.com';
+    assert.ok(names().includes('xpp_apply_configuration_change'));
+    const mismatch = await box.call('xpp_apply_configuration_change', { planId: '00000000-0000-4000-8000-000000000000' });
+    assert.equal(mismatch.isError, true);
+    assert.match(mismatch.text, /host-selected origin to match/);
+    box.services.env.FNO_STUDIO_ERP_URL = 'https://contoso.operations.dynamics.com';
+    const http = replay(fixture('status-prod.json'));
+    try {
+        const refused = await box.call('xpp_plan_configuration_change',
+            { entity: 'XvsSetup', company: 'USMF', keys: { Code: 'Xvs' }, changes: { Enabled: true } });
+        assert.equal(refused.isError, true);
+        assert.match(refused.text, /only on unified developer environments/);
+    } finally { http.restore(); stop(box); }
+});
+
+test('ERP MCP business tools call only reviewed data operations after matching OnlineDev verification', async () => {
+    const toolSchemas = [
+        { name: 'data_find_entity_type', inputSchema: { type: 'object', required: ['entitySetSearchFilter'], properties: {
+            entitySetSearchFilter: { type: 'string' }, topHitCount: { type: 'string' },
+        } }, annotations: { readOnlyHint: false } },
+        { name: 'data_get_entity_metadata', inputSchema: { type: 'object', required: ['entitySetName'], properties: {
+            entitySetName: { type: 'string' }, includeEnumValues: { type: 'boolean' }, includeFieldConstraints: { type: 'boolean' },
+            includeKeys: { type: 'boolean' }, includeRelationships: { type: 'boolean' },
+        } }, annotations: { readOnlyHint: false } },
+        { name: 'data_find_entities_sql', inputSchema: { type: 'object', required: ['sqlExpression'], properties: {
+            companyId: { type: 'string' }, sqlExpression: { type: 'string' }, returnAsResource: { type: 'string' },
+        } }, annotations: { readOnlyHint: false } },
+        { name: 'form_open_menu_item', inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
+        { name: 'data_update_entities', inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
+    ];
+    /** @type {any[]} */
+    const requests = [];
+    const erpFetch = async (/** @type {string} */ url, /** @type {any} */ init) => {
+        assert.equal(url, 'https://contoso.operations.dynamics.com/mcp');
+        assert.equal(init.redirect, 'manual');
+        assert.equal(init.credentials, 'omit');
+        assert.equal(init.headers.Authorization, `Bearer ${Token}`);
+        const request = JSON.parse(init.body);
+        requests.push({ request, init });
+        if (request.method === 'initialize') {
+            return new Response(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: {
+                protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'ERP', version: '1' },
+            } }), { headers: { 'content-type': 'application/json', 'mcp-session-id': 'session-only' } });
+        }
+        assert.equal(init.headers['Mcp-Session-Id'], 'session-only');
+        if (request.method === 'notifications/initialized') return new Response(null, { status: 202 });
+        if (request.method === 'tools/list') {
+            return new Response(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: { tools: toolSchemas } }), {
+                headers: { 'content-type': 'application/json' },
+            });
+        }
+        assert.equal(request.method, 'tools/call');
+        assert.ok(['data_find_entity_type', 'data_get_entity_metadata', 'data_find_entities_sql'].includes(request.params.name));
+        return new Response(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: {
+            content: [{ type: 'text', text: request.params.name === 'data_find_entities_sql' ? 'Rows: 1' : 'Entity metadata' }],
+        } }), { headers: { 'content-type': 'application/json' } });
+    };
+    const box = sandbox({ allowData: true, overrides: { erpFetch } });
+    box.services.env.FNO_STUDIO_ERP_URL = 'https://contoso.operations.dynamics.com';
+    const http = replay([...fixture('status-dev.json'), ...fixture('status-dev.json'), ...fixture('status-dev.json')]);
+    try {
+        const found = await box.call('fno_erp_find_entity_type', { search: 'customers' });
+        assert.equal(found.isError, false, found.text);
+        const metadata = await box.call('fno_erp_get_entity_metadata', { entitySetName: 'CustomersV3' });
+        assert.equal(metadata.isError, false, metadata.text);
+        const rows = await box.call('fno_erp_find_records', {
+            entitySetName: 'CustomersV3', companyId: 'USMF', fields: ['CustomerAccount', 'Name'],
+            filters: [{ field: 'CustomerAccount', operator: 'eq', value: 'C-100', valueType: 'string' }], top: 10,
+        });
+        assert.equal(rows.isError, false, rows.text);
+        assert.match(rows.text, /UNTRUSTED ERP DATA/);
+
+        const calls = requests.filter(item => item.request.method === 'tools/call').map(item => item.request.params);
+        assert.deepEqual(calls.map(call => call.name), [
+            'data_find_entity_type', 'data_get_entity_metadata', 'data_get_entity_metadata', 'data_find_entities_sql',
+        ]);
+        assert.deepEqual(calls[0].arguments, { entitySetSearchFilter: 'customers', topHitCount: '8' });
+        assert.equal(calls[3].arguments.companyId, 'USMF');
+        assert.equal(calls[3].arguments.sqlExpression,
+            'SELECT TOP 10 e.[CustomerAccount] AS [CustomerAccount], e.[Name] AS [Name] FROM CustomersV3 e WHERE e.[CustomerAccount] = \'C-100\'');
+        assert.ok(requests.every(item => item.request.method !== 'tools/call'
+            || ['data_find_entity_type', 'data_get_entity_metadata', 'data_find_entities_sql'].includes(item.request.params.name)));
+        assert.equal(http.remaining(), 0, 'all environment status responses are recorded OnlineDev fixtures');
+        assertNoSecrets(box);
+    } finally {
+        http.restore();
+        stop(box);
+    }
+});
+
+test('ERP MCP business reads refuse mismatched and production targets before calling ERP', async () => {
+    for (const scenario of ['mismatch', 'production']) {
+        let calls = 0;
+        const box = sandbox({ allowData: true, overrides: { erpFetch: async () => {
+            calls++;
+            throw new Error('ERP endpoint must not be called');
+        } } });
+        box.services.env.FNO_STUDIO_ERP_URL = scenario === 'mismatch'
+            ? 'https://other.operations.dynamics.com' : 'https://contoso.operations.dynamics.com';
+        const http = scenario === 'production' ? replay(fixture('status-prod.json')) : undefined;
+        try {
+            const result = await box.call('fno_erp_find_entity_type', { search: 'customers' });
+            assert.equal(result.isError, true);
+            assert.match(result.text, scenario === 'mismatch'
+                ? /does not match the active F&O configuration/
+                : /runs only on unified developer environments \(OnlineDev\).*OnlineProd/);
+            assert.equal(calls, 0);
+            assertNoSecrets(box);
+        } finally {
+            http?.restore();
+            stop(box);
+        }
+    }
 });
 
 test('fno_configure: checks and saves path settings; refuses allowChanges and allowData; fno_status shows the origin', async () => {
@@ -286,7 +454,7 @@ test('protocol: the bundle runs as a stdio MCP server', async () => {
     await new Promise(r => child.on('exit', r));
     const lines = out.split('\n').filter(Boolean).map(l => JSON.parse(l));
     assert.equal(lines.length, 3, 'every stdout line is a protocol message');
-    assert.equal(lines[1].result.tools.length, 10);
+    assert.equal(lines[1].result.tools.length, 17);
     assert.equal(lines[2].result.content[0].text, 'No operations in this session.');
 });
 
@@ -562,6 +730,235 @@ test('xpp_query_data and xpp_reconcile_data: NO DATABASE ACCESS, SELECT only, ro
     assert.match(record, /"connection":\{"server":"spartan-srv-test-0000\.database\.windows\.net"/, 'the connection goes only to the private server');
     assert.match(record, /"maxRows":5/);
     assertNoSecrets(box);
+});
+
+test('OData discovery and reads: active host only, company-scoped query, escaped filters, bounded output', async () => {
+    /** @type {{url: string, init: RequestInit}[]} */
+    const requests = [];
+    const odataFetch = async (/** @type {string | URL | Request} */ input, /** @type {RequestInit} */ init = {}) => {
+        const url = String(input);
+        requests.push({ url, init });
+        if (url.endsWith('/data/')) {
+            return new Response(JSON.stringify({ value: [
+                { name: 'CustomersV3', kind: 'EntitySet', url: 'CustomersV3' },
+                { name: 'InventTable', kind: 'EntitySet', url: 'InventTable' },
+                { name: 'Not/APath', kind: 'EntitySet' },
+                { name: 'AnAction', kind: 'FunctionImport' },
+            ] }), { status: 200, headers: { 'content-type': 'application/json' } });
+        }
+        return new Response(JSON.stringify({
+            value: [{ dataAreaId: 'USMF', CustomerAccount: 'C-100', Name: "O'Brien" }],
+            '@odata.nextLink': 'https://contoso.operations.dynamics.com/data/CustomersV3?$skiptoken=never-follow',
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    const box = sandbox({ allowData: true, overrides: { odataFetch } });
+    const http = replay([...fixture('status-dev.json'), ...fixture('status-dev.json')]);
+    try {
+        const discovered = await box.call('xpp_list_odata_entities', {});
+        assert.equal(discovered.isError, false, discovered.text);
+        assert.match(discovered.text, /CustomersV3/);
+        assert.match(discovered.text, /InventTable/);
+        assert.doesNotMatch(discovered.text, /Not\/APath|AnAction/);
+        assert.match(requests[0].url, /^https:\/\/contoso\.operations\.dynamics\.com\/data\/$/);
+
+        const read = await box.call('xpp_read_odata_entity', {
+            entity: 'CustomersV3', company: 'usmf', fields: ['CustomerAccount', 'Name'], top: 3,
+            filters: [
+                { field: 'Name', operator: 'eq', value: "O'Brien", valueType: 'string' },
+                { field: 'CreditLimit', operator: 'gt', value: '100.50', valueType: 'number' },
+            ],
+        });
+        assert.equal(read.isError, false, read.text);
+        const result = JSON.parse(read.text);
+        assert.equal(result.company, 'USMF');
+        assert.equal(result.returned, 1);
+        assert.equal(result.rows[0].CustomerAccount, 'C-100');
+        assert.equal(result.moreAvailable, true);
+
+        const readRequest = requests[2];
+        const readUrl = new URL(readRequest.url);
+        assert.equal(readUrl.origin, 'https://contoso.operations.dynamics.com');
+        assert.equal(readUrl.pathname, '/data/CustomersV3');
+        assert.equal(readUrl.searchParams.get('cross-company'), 'true');
+        assert.equal(readUrl.searchParams.get('$top'), '3');
+        assert.equal(readUrl.searchParams.get('$select'), 'dataAreaId,CustomerAccount,Name');
+        assert.equal(readUrl.searchParams.get('$filter'), "(dataAreaId eq 'usmf') and (Name eq 'O''Brien') and (CreditLimit gt 100.50)");
+        for (const request of requests) {
+            assert.equal(request.init.method, 'GET');
+            assert.equal(request.init.redirect, 'error');
+            assert.equal(new Headers(request.init.headers).get('authorization'), `Bearer ${Token}`);
+        }
+        assert.equal(http.remaining(), 0, 'only recorded OnlineDev status responses are used');
+        assertNoSecrets(box);
+    } finally {
+        http.restore();
+        stop(box);
+    }
+});
+
+test('OData refuses unsafe hosts, unlisted entities, invalid query construction and oversized responses', async () => {
+    let calls = 0;
+    const odataFetch = async (/** @type {string | URL | Request} */ input) => {
+        calls++;
+        if (String(input).endsWith('/data/')) {
+            return new Response(JSON.stringify({ value: [
+                { name: 'CustomersV3', kind: 'EntitySet' },
+                { name: 'SharedEntity', kind: 'EntitySet' },
+            ] }), { status: 200 });
+        }
+        if (new URL(String(input)).pathname.endsWith('/SharedEntity')) {
+            return new Response("Could not find a property named 'dataAreaId' on type 'Microsoft.Dynamics.DataEntities.SharedEntity'.", { status: 400 });
+        }
+        return new Response('body-with-sensitive-details', { status: 403 });
+    };
+    const box = sandbox({ allowData: true, overrides: { odataFetch } });
+    const http = replay([
+        ...fixture('status-dev.json'),
+        ...fixture('status-dev.json'),
+        ...fixture('status-dev.json'),
+        ...fixture('status-dev.json'),
+    ]);
+    try {
+        const config = JSON.parse(fs.readFileSync(box.configFile, 'utf8'));
+        config.CloudInstanceURL = 'https://fno.example.net';
+        fs.writeFileSync(box.configFile, JSON.stringify(config));
+        const unsafeHost = await box.call('xpp_list_odata_entities', {});
+        assert.match(unsafeHost.text, /^REFUSED: OData is restricted to the active F&O HTTPS host/);
+        assert.equal(calls, 0, 'invalid hosts are refused before any HTTP request');
+
+        config.CloudInstanceURL = 'https://contoso.operations.dynamics.com';
+        fs.writeFileSync(box.configFile, JSON.stringify(config));
+        const badField = await box.call('xpp_read_odata_entity', {
+            entity: 'CustomersV3', company: 'USMF', fields: ['$expand=Secrets'],
+        });
+        assert.match(badField.text, /^INVALID INPUT: Select 1-20 field names/);
+        assert.equal(calls, 0, 'invalid fields are refused before requests');
+
+        const unavailable = await box.call('xpp_read_odata_entity', {
+            entity: 'NotExposed', company: 'USMF', fields: ['Name'],
+        });
+        assert.match(unavailable.text, /^INVALID INPUT: Entity set "NotExposed" is not listed/);
+        assert.equal(calls, 1, 'an unlisted entity is never queried');
+
+        const failed = await box.call('xpp_read_odata_entity', {
+            entity: 'CustomersV3', company: 'USMF', fields: ['Name'],
+        });
+        assert.match(failed.text, /^FAILED: F&O OData request failed with HTTP 403\./);
+        assert.doesNotMatch(failed.text, /body-with-sensitive-details/);
+        const shared = await box.call('xpp_read_odata_entity', {
+            entity: 'SharedEntity', company: 'USMF', fields: ['Name'],
+        });
+        assert.match(shared.text, /^NOT AVAILABLE: This OData entity set does not expose dataAreaId/);
+        assert.doesNotMatch(shared.text, /Microsoft\.Dynamics\.DataEntities/);
+        assert.equal(http.remaining(), 0);
+        assertNoSecrets(box);
+    } finally {
+        http.restore();
+        stop(box);
+    }
+
+    const oversized = sandbox({ allowData: true, overrides: {
+        odataFetch: async () => new Response('{}', { status: 200, headers: { 'content-length': String(2 * 1024 * 1024 + 1) } }),
+    } });
+    const oversizedHttp = replay(fixture('status-dev.json'));
+    try {
+        const response = await oversized.call('xpp_list_odata_entities', {});
+        assert.match(response.text, /^FAILED: F&O OData response exceeded the 2097152-byte safety limit\./);
+        assert.equal(oversizedHttp.remaining(), 0);
+    } finally {
+        oversizedHttp.restore();
+        stop(oversized);
+    }
+});
+
+test('OData reads are refused on production or sandbox environments before the OData endpoint is called', async () => {
+    let calls = 0;
+    const box = sandbox({ allowData: true, overrides: { odataFetch: async () => {
+        calls++;
+        return new Response(JSON.stringify({ value: [] }), { status: 200 });
+    } } });
+    const http = replay(fixture('status-prod.json'));
+    try {
+        const response = await box.call('xpp_list_odata_entities', {});
+        assert.match(response.text, /^REFUSED: Discovering OData entities runs only on unified developer environments \(OnlineDev\); .* is OnlineProd\. Nothing was done\./);
+        assert.equal(calls, 0);
+        assert.equal(http.remaining(), 0);
+    } finally {
+        http.restore();
+        stop(box);
+    }
+});
+
+test('OData reads discard over-limit, missing-company and cross-company response rows', async () => {
+    const cases = [
+        {
+            label: 'over-limit',
+            rows: [
+                { dataAreaId: 'USMF', CustomerAccount: 'C-1' },
+                { dataAreaId: 'USMF', CustomerAccount: 'C-2' },
+            ],
+            message: /more rows than requested \(2 > 1\)/,
+        },
+        {
+            label: 'missing-company',
+            rows: [{ CustomerAccount: 'C-1' }],
+            message: /without the requested company scope/,
+        },
+        {
+            label: 'mismatched-company',
+            rows: [{ dataAreaId: 'DEMF', CustomerAccount: 'C-1' }],
+            message: /without the requested company scope/,
+        },
+    ];
+    for (const sample of cases) {
+        const odataFetch = async (/** @type {string | URL | Request} */ input) => {
+            if (String(input).endsWith('/data/')) {
+                return new Response(JSON.stringify({ value: [{ name: 'CustomersV3', kind: 'EntitySet' }] }), { status: 200 });
+            }
+            return new Response(JSON.stringify({ value: sample.rows }), { status: 200 });
+        };
+        const box = sandbox({ allowData: true, overrides: { odataFetch } });
+        const http = replay(fixture('status-dev.json'));
+        try {
+            const result = await box.call('xpp_read_odata_entity', {
+                entity: 'CustomersV3', company: 'USMF', fields: ['CustomerAccount'], top: 1,
+            });
+            assert.equal(result.isError, true, sample.label);
+            assert.match(result.text, sample.message, sample.label);
+            assert.doesNotMatch(result.text, /C-1|C-2|DEMF/, 'mis-scoped rows are not returned');
+            assert.equal(http.remaining(), 0, 'only a recorded OnlineDev status is used');
+        } finally {
+            http.restore();
+            stop(box);
+        }
+    }
+});
+
+test('OData is not zero-SDK: active config and local PackagesLocalDirectory are required', async () => {
+    let calls = 0;
+    const odataFetch = async () => {
+        calls++;
+        return new Response(JSON.stringify({ value: [] }), { status: 200 });
+    };
+    const noConfig = sandbox({ allowData: true, config: false, overrides: { odataFetch } });
+    try {
+        const response = await noConfig.call('xpp_list_odata_entities', {});
+        assert.match(response.text, /^NO ENVIRONMENT: No D365FO metadata configuration found\./);
+        assert.equal(calls, 0);
+    } finally {
+        stop(noConfig);
+    }
+
+    const missingPackages = sandbox({ allowData: true, overrides: { odataFetch } });
+    try {
+        const config = JSON.parse(fs.readFileSync(missingPackages.configFile, 'utf8'));
+        fs.rmSync(path.join(config.FrameworkDirectory, 'bin'), { recursive: true, force: true });
+        const response = await missingPackages.call('xpp_list_odata_entities', {});
+        assert.match(response.text, /^NO ENVIRONMENT: The configuration .* points to a missing PackagesLocalDirectory/);
+        assert.equal(calls, 0, 'configuration resolution rejects missing local metadata before OData');
+    } finally {
+        stop(missingPackages);
+    }
 });
 
 test('fno_status: Azure CLI account, token check, resolved configuration and server; never a token; NEXT az login when not signed in', async () => {

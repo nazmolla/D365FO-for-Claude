@@ -4529,9 +4529,186 @@ var scaffoldTools = [
   }
 ];
 
+// src/launcher/studio/semanticModel.ts
+var import_crypto3 = require("crypto");
+var Safety = "Metadata-derived draft, not a deployed or validated Power BI model. No data was queried. F&O role assignments, XDS and legal-entity security are not reproduced; this is not equivalent RLS. Review relationships, omitted columns, source configuration and security before use.";
+var FilePattern = /^(?!.*[\\:\x00-\x1f\x7f])[^/]+(?:\/[^/]+)*$/;
+function validFile(name) {
+  return name.length <= 512 && FilePattern.test(name) && name.split("/").every((p) => p !== "." && p !== "..");
+}
+function integer(value, fallback, name, min, max) {
+  if (value === void 0) return fallback;
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < min || value > max) {
+    throw new Error(`${name} must be an integer from ${min} to ${max}.`);
+  }
+  return value;
+}
+function fits(text) {
+  return Buffer.byteLength(JSON.stringify({ content: [{ type: "text", text }], isError: false }), "utf8") <= MaxOutputChars;
+}
+var semanticModelTools = [{
+  name: "xpp_semantic_model_files",
+  description: "Power BI semantic-model handoff (read-only, no allowChanges needed): generates a draft from local F&O metadata using generate_semantic_model, without writing files or contacting Power BI, Fabric or a live environment. view=list pages every exact generated filename and its UTF-16 length; view=file returns that exact file as resumable text; view=metadata returns resumable JSON of ALL other bridge fields (summary, relationships, skipped relationships and warnings). Read metadata completely as well as files: it contains omitted-column and relationship caveats. Repeat identical generation parameters and revision for subsequent pages; offset is a file index for list, otherwise UTF-16 code units. Use nextOffset exactly, until null; concatenate text without separators. Regenerates on each call; a changed revision fails closed. No arbitrary paths/actions, local writes or Power BI writes. A draft is not RLS equivalence or proof of deployability.",
+  inputSchema: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      tables: { type: "array", items: { type: "string" }, maxItems: 30 },
+      entities: { type: "array", items: { type: "string" }, maxItems: 30 },
+      measurements: { type: "array", items: { type: "string" }, maxItems: 30 },
+      modelName: { type: "string", maxLength: 128 },
+      language: { type: "string", default: "en-US" },
+      mode: { type: "string", enum: ["import", "directLake"], default: "directLake" },
+      includeEnumTables: { type: "boolean", default: true },
+      view: { type: "string", enum: ["list", "file", "metadata"], default: "list" },
+      fileName: { type: "string", description: "Exact relative name returned by list; only for view=file.", maxLength: 512 },
+      offset: { type: "integer", minimum: 0, default: 0 },
+      maxCount: {
+        type: "integer",
+        minimum: 1,
+        maximum: 16e3,
+        description: "List entries (max 100, default 25), or UTF-16 code units (max 16000, default 12000). Serialized budget may return fewer."
+      },
+      revision: { type: "string", description: "Returned revision; required for offset > 0. Recommended for every file/metadata call." }
+    }
+  },
+  async handler(args, ctx) {
+    if (!args || typeof args !== "object" || Array.isArray(args)) throw new Error("Expected an argument object.");
+    const allowed = /* @__PURE__ */ new Set([
+      "tables",
+      "entities",
+      "measurements",
+      "modelName",
+      "language",
+      "mode",
+      "includeEnumTables",
+      "view",
+      "fileName",
+      "offset",
+      "maxCount",
+      "revision"
+    ]);
+    if (Object.keys(args).some((k) => !allowed.has(k))) throw new Error("Unknown semantic-model parameter.");
+    const body = {};
+    let sources = 0;
+    for (const key of ["tables", "entities", "measurements"]) {
+      if (args[key] !== void 0 && (!Array.isArray(args[key]) || args[key].length > 30 || args[key].some((v) => typeof v !== "string" || !v.trim() || v.length > 128))) {
+        throw new Error(`${key} must contain at most 30 nonempty metadata names (128 characters each).`);
+      }
+      const names2 = stringArray(args, key, NamePattern) ?? [];
+      sources += names2.length;
+      body[key] = names2;
+    }
+    if (!sources || sources > 30) throw new Error("Provide 1 to 30 total tables, entities or measurements.");
+    for (const [key, pattern] of [["modelName", NamePattern], ["language", /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/]]) {
+      if (args[key] !== void 0 && (typeof args[key] !== "string" || !args[key].trim() || args[key].length > 128)) {
+        throw new Error(`${key} must be a nonempty string of at most 128 characters.`);
+      }
+      const value = optionalString(args, key, pattern);
+      if (value) body[key] = value;
+    }
+    body.language ??= "en-US";
+    body.modelName ??= "FnOSemanticModel";
+    const mode = args.mode === void 0 ? "directLake" : args.mode;
+    if (!["import", "directLake"].includes(mode)) throw new Error("mode must be import or directLake.");
+    body.mode = mode;
+    if (args.includeEnumTables !== void 0 && typeof args.includeEnumTables !== "boolean") {
+      throw new Error("includeEnumTables must be a boolean.");
+    }
+    body.includeEnumTables = args.includeEnumTables ?? true;
+    const view = args.view === void 0 ? "list" : args.view;
+    if (!["list", "file", "metadata"].includes(view)) throw new Error("view must be list, file or metadata.");
+    if (view === "file") {
+      if (typeof args.fileName !== "string" || !validFile(args.fileName)) throw new Error("fileName is not a valid generated relative filename.");
+    } else if (args.fileName !== void 0) throw new Error("fileName is only valid for view=file.");
+    const offset = integer(args.offset, 0, "offset", 0, Number.MAX_SAFE_INTEGER);
+    const maxCount = integer(args.maxCount, view === "list" ? 25 : 12e3, "maxCount", 1, view === "list" ? 100 : 16e3);
+    if (args.revision !== void 0 && (typeof args.revision !== "string" || !/^[a-f0-9]{64}$/.test(args.revision))) {
+      throw new Error("revision must be the returned revision token.");
+    }
+    if (offset > 0 && !args.revision) throw new Error("revision is required for continuation (offset > 0).");
+    const result = await ctx.bridge("generate_semantic_model", body);
+    if (!result || typeof result !== "object" || Array.isArray(result) || result.success !== true) {
+      const message = typeof result?.message === "string" ? result.message.slice(0, 1e3) : "failed or malformed result";
+      throw new Error(`generate_semantic_model: ${message}`);
+    }
+    const files = result.files;
+    if (!files || typeof files !== "object" || Array.isArray(files)) throw new Error("Malformed generated files map.");
+    const names = Object.keys(files).sort();
+    if (!names.length || names.some((n) => !validFile(n) || typeof files[n] !== "string")) {
+      throw new Error("Malformed generated filename or non-string file content.");
+    }
+    if (result.fileCount !== void 0 && result.fileCount !== names.length || result.tableCount !== void 0 && (!Number.isSafeInteger(result.tableCount) || result.tableCount < 0) || ["relationships", "skippedRelationships", "warnings", "notes"].some((k) => result[k] !== void 0 && !Array.isArray(result[k])) || ["modelName", "language", "mode", "summary"].some((k) => result[k] !== void 0 && typeof result[k] !== "string")) {
+      throw new Error("Malformed semantic-model metadata.");
+    }
+    const { files: _files, success: _success, ...metadata } = result;
+    let metadataText;
+    try {
+      metadataText = JSON.stringify(metadata);
+    } catch {
+      throw new Error("Malformed semantic-model metadata JSON.");
+    }
+    const hash = (0, import_crypto3.createHash)("sha256").update(JSON.stringify([ctx.configFile, body])).update(metadataText);
+    for (const name of names) hash.update(JSON.stringify([name, files[name]]));
+    const revision = hash.digest("hex");
+    if (args.revision !== void 0 && args.revision !== revision) {
+      throw new Error("Semantic-model revision changed; restart at offset 0 without revision, then reassemble from scratch.");
+    }
+    const common = {
+      view,
+      revision,
+      source: { kind: "local F&O metadata bridge", configuration: ctx.configFile, action: "generate_semantic_model", parameters: body },
+      safety: Safety,
+      metadata: { view: "metadata", instruction: "Retrieve all metadata text chunks for source summary, relationships, omissions and warnings." }
+    };
+    if (view === "list") {
+      if (offset > names.length) throw new Error("offset exceeds file count.");
+      const entries = [];
+      let answer = "";
+      do {
+        const nextOffset = offset + entries.length;
+        const candidate = JSON.stringify({
+          ...common,
+          offset,
+          total: names.length,
+          unit: "file index",
+          files: entries,
+          nextOffset: nextOffset < names.length ? nextOffset : null
+        });
+        if (!fits(candidate)) break;
+        answer = candidate;
+        if (entries.length >= maxCount || nextOffset === names.length) return answer;
+        const name = names[nextOffset];
+        entries.push({ fileName: name, length: files[name].length });
+      } while (true);
+      if (entries.length <= 1) throw new Error("Serialized handoff budget exceeded.");
+      return answer;
+    }
+    if (view === "file" && !Object.hasOwn(files, args.fileName)) throw new Error("Unknown generated fileName; use an exact name from list.");
+    const text = view === "file" ? files[args.fileName] : metadataText;
+    if (offset > text.length) throw new Error("offset exceeds text length.");
+    let count = Math.min(maxCount, text.length - offset);
+    while (true) {
+      const nextOffset = offset + count;
+      const answer = JSON.stringify({
+        ...common,
+        ...view === "file" ? { fileName: args.fileName } : {},
+        offset,
+        total: text.length,
+        unit: "UTF-16 code units",
+        text: text.slice(offset, nextOffset),
+        nextOffset: nextOffset < text.length ? nextOffset : null
+      });
+      if (fits(answer)) return answer;
+      if (count <= 1) throw new Error("Serialized handoff budget exceeded.");
+      count = Math.max(1, Math.floor(count / 2));
+    }
+  }
+}];
+
 // src/launcher/studio/tools.ts
 function studioTools() {
-  return [...scaffoldTools, ...refactorTools, ...designerTools, ...insightTools, ...labelTools, ...manageTools, ...reportTools, ...productivityTools];
+  return [...scaffoldTools, ...refactorTools, ...designerTools, ...insightTools, ...labelTools, ...manageTools, ...reportTools, ...productivityTools, ...semanticModelTools];
 }
 
 // src/launcher/proxy.ts

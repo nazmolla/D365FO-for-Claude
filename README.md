@@ -1,8 +1,8 @@
 # D365FO for Claude
 
 **F&O Studio for Claude**: Dynamics 365 Finance & Operations in **Claude Desktop** and **Claude Code**, for
-**functional consultants first**. Ask how the standard works and get answers from your environment's own metadata, read
-the way Microsoft's development tools read it. No Visual Studio or VS Code needed. **Read-only by default.**
+**functional consultants first**. Investigate processes, setup, data and errors, and use your environment's own metadata
+to understand the logic behind them. No Visual Studio or VS Code needed. **Metadata is read-only by default.**
 
 > Status: in development, not released yet. See the [implementation plan](docs/implementation-plan.md).
 
@@ -14,16 +14,40 @@ the way Microsoft's development tools read it. No Visual Studio or VS Code neede
   license each needs, and drafting role designs.
 - **Data questions**: where a field's data comes from, which code writes it, table relations and data entities, data
   dictionaries, Fabric Link and BI planning.
-- **Tests and reconciliations**: test scenarios from the standard's logic; reconciliations and data tests with the
-  cloud tools (deploy, database sync, SysTest, data, reconcile: the fno-cloud server).
-- **Developers** (with **Allow changes** on): create and change elements in custom models, labels, projects, build,
-  best practice, packages, and F&O Studio for VS Code's commands as tools: the wizards, rename, duplicate, add to
-  privilege, designer edits, labels import/export, models, project export/import, checkpoints, review my changes and the
-  pre-deploy checklist, test generation. Visual designers become text and images (element tree, form preview as an image,
-  ERD as Mermaid). What maps to what: [docs/09](docs/09-parity.md); the debugger stays in VS Code (licence, [docs/04](docs/04-debugger.md)).
+- **Setup and migration preparation**: compare supplied setup snapshots and validate supplied migration rows against
+  supplied rules offline. Neither verifies the source environment or performs a change or import.
+- **Developer support without writing code**: find the source of a message, inspect extensions and trace a supplied
+  `.etl` file back to calls and SQL. The trace can contain other users and sessions; filter it to the relevant scenario.
+- **Tests and reconciliations**: create functional test scenarios and use the opt-in read-only data and reconciliation
+  tools where supported. The functional investigation skill distinguishes live findings from metadata and hypotheses.
+  Inspect supplied Task Recorder XML as unverified action hints, and draft skipped Playwright tests from separately
+  observed steps and assertions. Inspect local RSAT workbook sections without returning cell values. Opt-in tools
+  execute individually approved declarative browser scenarios in installed Edge; recordings are not blindly replayed.
+- **OData investigation**: discover entity sets and read bounded, company-scoped rows with `allowData` enabled. Requires
+  an active unified developer environment configuration and local PackagesLocalDirectory; production, sandbox and
+  shared entities without `dataAreaId` are not supported. Discovery and a bounded company-scoped read are live-verified.
+- **Analytics**: explore F&O data relationships, prepare data dictionaries and Fabric plans, and draft Power BI
+  semantic models and row-level security for review.
 
-Companion: for live data and forms in the running environment, add Microsoft's **Dynamics 365 ERP MCP server** next to
-it; F&O Studio answers from the metadata, the ERP MCP server from the live application.
+For additional live form and business-process operations, connect Microsoft's **Dynamics 365 ERP MCP server** separately. Metadata does
+not prove current setup or record values. Live changes require explicit permission for the specific change and a
+confirmed non-production environment; an unknown environment is treated as production.
+To check ERP MCP connectivity, set the user environment variable `FNO_STUDIO_ERP_URL` to the intended
+`https://<environment>.operations.dynamics.com` origin, restart Claude and ask for `fno_erp_mcp_status`. The check
+only initializes and pings the endpoint. With `allowData` enabled, separate read-only tools can search ERP entity
+types, inspect entity metadata and query records on the matching, ready unified developer environment. They do not
+expose form actions or writes. The plugin's own Azure CLI-backed client is live-verified for entity discovery, metadata
+and a one-row, exact-key, company-scoped query. A missing Allowed MCP Clients entry was added separately with explicit
+user approval; the plugin tools do not administer client access. This endpoint initializes successfully but does not
+implement ping: the status tool reports that limitation explicitly, not a passed ping or an authorization failure.
+
+For guided investigations, use the [functional investigation skill](plugins/fno-studio/skills/functional-investigation/SKILL.md).
+It covers errors, traces, security, migration and analytics, and distinguishes live observations from metadata.
+The [functional testing skill](plugins/fno-studio/skills/functional-testing/SKILL.md) helps plan approved
+non-production browser tests and run approved scenarios; it does not directly convert recordings into scripts or run RSAT.
+
+The plugin still includes optional developer authoring and cloud deployment tools from its earlier design. They are
+not needed for the functional workflows above; metadata changes are disabled by default.
 
 ## Install
 
@@ -68,6 +92,43 @@ it refuses `allowChanges` and `allowData`, which only you set, by editing the fi
 
 `fno_status` shows every value and where it came from. The metadata server reads the settings when it starts: after a
 change, quit and reopen Claude Desktop (Claude Code: a new session or `/mcp`).
+
+## Approved functional actions
+
+These are separate from metadata `allowChanges` and are **off by default**. The host must enable `allowData`, set
+`FNO_STUDIO_ALLOW_FUNCTIONAL_CHANGES=true`, and set `FNO_STUDIO_ERP_URL` to the exact active F&O origin. The cloud
+`.mcpb` exposes **Enable approval-gated functional actions** and **ERP MCP environment URL** settings.
+Every plan and execution checks a matching, ready **OnlineDev** environment; production, sandbox and local AOS are refused.
+
+| Tools | Behavior |
+|---|---|
+| `xpp_plan_configuration_change` / `xpp_apply_configuration_change` | Preview one keyed company-specific OData record, approve exact before/after values, recheck its ETag, conditionally PATCH and verify selected fields by read-back. |
+| `xpp_plan_browser_test` / `xpp_run_browser_test` | Review observed locators, company, menu item, synthetic values, actions and business assertions; run once in fresh installed Edge after manual sign-in. Poll with `fno_operation_status`. |
+
+Planning returns the **exact PowerShell command** to review and approve in **your own interactive terminal**:
+`node "<installed-plugin>\cloud\cloud.js" approve <plan-id> [absolute-host-home]`. Claude must not run it or
+edit approval files for you. Plans expire after 30 minutes and are single-use, including uncertain or failed execution.
+No automatic retry, implicit cleanup or rollback. Inspect actual state and downstream effects before another attempt.
+Approval plans remain locally in plain JSON under `%LOCALAPPDATA%\fno-studio\approvals` (or your configured host home);
+minimize sensitive values and apply your retention policy.
+
+Browser execution requires installed Microsoft Edge and Playwright Core. The cloud `.mcpb` includes the pinned runtime,
+but no browser. Git-plugin users receive an explicit terminal command if it is missing:
+
+```powershell
+npm install --prefix "$env:LOCALAPPDATA\fno-studio\browser" --ignore-scripts playwright-core@1.58.2
+```
+
+Set synthetic `FNO_TEST_*` values in the server host environment **before planning**. The local approval shows them;
+the planning result does not. No saved browser profiles, screenshots or traces. Routing is not an OS security sandbox;
+clicks/fills may save immediately. ETag-less entities, record creation/deletion, arbitrary browser scripts, automatic
+recording replay and native RSAT execution are not offered by these tools.
+
+Verified: live OData and ERP MCP discovery/metadata/read, an ETag-bound configuration preview with no approval/write, and three read-only
+browser origin/company/navigation assertions; an actual Edge fill/click/assertion scenario using the packaged runtime
+against a fully intercepted synthetic page. All 127 tests and generated/type/documentation checks pass.
+The only live change was the explicitly approved MCP client entry, retained as approved. No business-record PATCH
+or completed Claude Desktop installation is claimed.
 
 ## Two ways to start
 
@@ -142,9 +203,11 @@ active configuration (registry `CurrentMetadataConfig`) unless `xpp_connect_envi
 
 The environment tools use **your own Azure CLI sign-in**: run `az login` once in a terminal (you sign in in your
 browser). fno-cloud gets tokens with `az account get-access-token --resource <environment>` (the account and tenant of
-your az sign-in) and keeps them in memory only, until shortly before they expire. No tool ever signs in, signs out or
-opens a browser: when az is missing or not signed in, the tools answer `NOT SIGNED IN` and tell you to run `az login`.
+your az sign-in) and keeps them in memory only, until shortly before they expire. No tool runs `az login` or signs you
+out: when az is missing or not signed in, the tools answer `NOT SIGNED IN` and tell you to run `az login`.
 The plugin never asks for a password, code or token. `fno_status` shows the account (never a token).
+For another tenant, sign in explicitly with `az login --tenant <tenant-id> --allow-no-subscriptions` in your own terminal;
+a valid token from the wrong tenant can still return 401. Browser test sign-in is separate from Azure CLI sign-in.
 
 Just-in-time database credentials (`xpp_request_database_credentials`, with `allowData`) are kept in fno-cloud's memory
 only, never on disk: after Claude restarts the MCP servers, request them again.
@@ -163,9 +226,10 @@ node scripts/e2e.js  # end to end through the launcher (needs a D365FO test conf
 node scripts/security-probes.js   # upstream security probes through the launcher
 ```
 
-Generated files (`plugins/fno-studio/launcher/launcher.js`, `plugins/fno-studio/cloud/cloud.js`, `agents/`, `skills/`,
-`desktop/skills/`, the desktop manifests' tool lists) are committed: plugins install from git without a build step. Never
-edit them by hand.
+Generated files (`plugins/fno-studio/launcher/launcher.js`, `plugins/fno-studio/cloud/cloud.js`, `agents/`,
+`skills/xpp/`, `skills/fno-agents/`, `desktop/skills/`, the desktop manifests' tool lists) are committed: plugins install
+from git without a build step. Never edit generated files by hand. The two functional skills are authored under the
+plugin and copied to Desktop by the generator.
 
 Clone with the submodule:
 

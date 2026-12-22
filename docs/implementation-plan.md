@@ -11,11 +11,102 @@ supervised live test** ([checklist](03-cloud-layer.md#supervised-live-test-check
 session. **Desktop track** D1–D4 built (two `.mcpb` bundles); D5 (try in Claude Desktop) and D6 open. Phase 3 core
 extraction done upstream.
 
-**Product direction** (decided 2026-12): the Claude product is completely independent of VS Code and the extension,
-targets **both Claude Desktop and Claude Code**, and is for **functional consultants first** (explain the standard,
-security and licenses, data questions, tests, reconciliations); developers keep F&O Studio for VS Code for designers.
-**Read-only by default** (server `--read-only`); the option **Allow changes** turns the change tools on. Two ways to
-start: connect an environment (fno-cloud `xpp_connect_environment`) or give the folders (folders mode).
+**Functional increment verification:** 127 unit/integration tests pass, generated/type/documentation checks pass,
+and both local Desktop bundles are built. Authorized live checks cover OnlineDev readiness, company-scoped OData,
+an ETag-bound configuration preview with no approval/write, and browser origin/company/navigation assertions.
+The packaged Playwright runtime also passed an actual synthetic Edge fill/click/assertion run with intercepted
+requests. The plugin's own Azure CLI-backed ERP client now passes discovery, metadata and a one-row exact-key
+company query after one explicitly approved client allow-list entry was added and retained. Initialization succeeds;
+unsupported ping is reported explicitly, not counted as passed. No business-record PATCH or completed Desktop
+installation is claimed.
+Later legacy phases below are separate from this functional increment.
+
+**Product direction** (updated 2026-12): the Claude product targets **functional consultants first** in Claude Desktop
+and Claude Code. It should investigate live F&O processes, setup, records, errors, traces and security; support functional
+testing, migration, analytics and reporting; and explain relevant technical behavior without requiring X++ authoring.
+Metadata, live application data and trace evidence are distinct sources and must be identified as such.
+
+The existing implementation is **metadata read-only by default**; `allowChanges` still enables developer tools from the
+earlier parity design. A separately connected Dynamics 365 ERP MCP server is not controlled by that flag. Live
+configuration changes and tests with side effects require explicit approval for each change and a confirmed
+non-production environment. The existing skill instructions are guidance, not an enforcement mechanism for tools
+provided by other connectors.
+
+The functional-first increment includes guided investigation/testing skills, opt-in OData/ERP reads,
+host-approved conditional configuration updates and actual declarative Edge execution, Task Recorder/RSAT inspection,
+migration/CSV checks, setup comparison and complete paged Power BI TMDL handoff.
+Implementation and end-to-end verification remain distinct; no blanket claim of live process coverage is made.
+For local metadata today, connect an environment (`xpp_connect_environment`) or provide folders.
+Opt-in scoped OData discovery and a bounded company read are live-verified on an authorized OnlineDev environment.
+The earlier Azure CLI-backed ERP MCP 403 was resolved by adding its missing allowed-client entry through a separate,
+explicitly approved administrator action. The plugin's own discovery, metadata and one-row exact-key company query
+are now live-verified. The endpoint does not implement ping; status distinguishes successful initialization from
+full ping support. Do not change allowed clients or permissions without separate specific approval. ERP form/actions
+remain with the separately connected Microsoft server; the plugin intentionally does not provide generic forwarding.
+
+Research inputs: Microsoft's [ERP MCP overview](https://learn.microsoft.com/en-us/dynamics365/fin-ops-core/dev-itpro/copilot/copilot-mcp)
+and [RSAT overview](https://learn.microsoft.com/en-us/dynamics365/fin-ops-core/dev-itpro/perf-test/rsat/rsat-overview);
+the community [D365 F&O regression tester](https://github.com/zamirgori/d365-fo-regression-tester) describes Task
+Recorder XML replay with Playwright. These are references, not integrations or independently verified capabilities.
+Microsoft's [configuration comparison runbook](https://github.com/microsoft/ai-agent-runbooks/tree/main/01-scenarios/D365-Finance-%26-SupplyChain-Compare-and-Copy-Configurations-Agent)
+illustrates cross-company parameter checks and controlled updates; the community
+[configuration comparator](https://github.com/prashantdce21MSFT/d365-fo-configuration-comparator) describes
+form-based environment comparisons. Neither is included or automatically connected.
+
+### Functional capability coverage and boundaries
+
+| Workflow | Implemented support | Verification boundary |
+|---|---|---|
+| Explain a process, field, error or unexpected record | Investigation skill coordinates metadata, labels, code/reference search, company-scoped live reads and documentation. | Cite inspected evidence; installed metadata alone does not establish current behavior or record values. |
+| Diagnose a slow or failed transaction | Existing trace parser/tool, source search and performance analysis, with session/time narrowing guidance. | Reuse the shipped parser; a trace does not prove a business cause or current setup. |
+| Investigate and change configuration | Live reads, offline snapshot comparison, exact before/after plan, host approval, ETag PATCH and selected-field read-back. | OnlineDev only; one company-specific keyed record, simple scalar fields, usable ETag. No live write performed without specific approval. |
+| Data migration and integrations | Entity discovery/metadata, rule-based row/CSV checks, dependency/load-order and reconciliation guidance. | Caller rules are not automatically target-verified; no automatic migration import or external-message replay. |
+| Security and licensing | Metadata security/SoD analysis, role-design guidance and draft BI security. | Effective access and license recommendations require live assignments, data security and current licensing validation. |
+| Analytics and reporting | Data dictionary, Fabric plans, complete revision-bound paged TMDL/files and metadata; local demo model reconstruction verified. | Import/publish and measure/RLS reconciliation require the user's Power BI/source access; no service publishing claimed. |
+| Functional testing | Sequence-aware/context-resolved Task Recorder hints, RSAT section inspection, skipped test drafts and host-approved declarative Edge scenarios with assertions. | Unsupported/omitted recording actions explicit. No arbitrary scripts, native RSAT runner or blind recording replay. |
+| Support and handoff | Investigation/testing skills combine source, trace and authorized live evidence into reproducible redacted business-impact summaries. | Identify observed/inferred/missing evidence; never invent successful remediation. |
+
+Prioritize safe read-only investigation and connectivity before governed mutations and automated test execution. Every
+integration needs a distinct trust boundary: instructions alone cannot enforce permissions on ERP MCP or browser tools.
+
+Acceptance criteria for the functional surface:
+
+- Offline snapshot comparison, migration checks and Playwright drafts must work without installing F&O metadata;
+  identify supplied evidence and never claim that it represents the current environment.
+- Live reads identify the target, signed-in identity, company and source, and return bounded results. Explicitly report
+  missing access, unsupported entities, incomplete pages and environment prerequisites.
+- Mutating and browser execution capabilities must enforce the approved target and action at their own boundary,
+  require explicit approval for each change and a confirmed non-production target, and show outcome and side effects.
+  A prompt, annotation or safety promise about a separately connected server is not enforcement.
+- Imported recordings, generated scripts, BI models and migration rules are drafts until reviewed and verified;
+  unsupported steps, missing assertions and unvalidated rules must be visible rather than silently omitted.
+
+### Governed functional execution
+
+- Host opt-in: `allowData` plus `FNO_STUDIO_ALLOW_FUNCTIONAL_CHANGES=true`, and `FNO_STUDIO_ERP_URL` matching the
+  active configuration. Every plan/execution checks fresh ready OnlineDev status; other environment types are refused.
+- Four tools: `xpp_plan_configuration_change`, `xpp_apply_configuration_change`, `xpp_plan_browser_test`,
+  `xpp_run_browser_test`. No MCP boolean or conversation response approves a plan.
+- Plans return the exact host PowerShell command. Only the human runs the interactive approval CLI, reviewing target,
+  actual values, steps, effects and cleanup. Expiring 30-minute fingerprints and atomic single-use claims prevent
+  changing/replaying an approved plan within this workflow. This is not a boundary against arbitrary host shell/file access.
+- Configuration: exact current record/key/company and ETag, conditional PATCH, read-back; uncertain outcomes consume
+  approval. No automatic retries, record create/delete or rollback. Downstream effects need independent verification.
+- Browser: isolated installed Edge, manual user sign-in, observed accessible locators, host-supplied synthetic values,
+  origin/company checks per step and after completion, explicit assertions, deadline/cancellation and cleanup.
+  No persistent profiles, screenshots or traces. Network routing is not a security sandbox.
+- Cloud `.mcpb` includes Playwright Core and its licenses, not a browser. Git-plugin users get an explicit terminal
+  command for the pinned runtime when missing. Approval JSON remains under the local host's `approvals` folder;
+  supplied before/after and synthetic values are not encrypted; apply the user's retention policy.
+- Live evidence: authorized OnlineDev status; OData discovery plus a one-row company read; three read-only browser
+  origin/company/navigation assertions; an actual ETag-bound configuration preview through the shipped tool, without
+  granting approval or sending a write. The temporary preview was deleted after verification.
+  Actual Edge fill/click/text assertion also passed using the packaged runtime against an intercepted
+  synthetic page with no live network calls. The real public recording produced 20 actions, 11 explicit unsupported
+  actions, complete Sequence ordering and 19 resolved form-context hints. The plugin's own ERP client passed
+  discovery, metadata and one exact-key company query returning one row; the server additionally includes its
+  system record identity. The only live change was the separately approved MCP client entry, retained as approved.
+  No business-record PATCH or completed Claude Desktop installation is claimed.
 
 ## What F&O Studio v0.23.2 brings (upstream facts the plan builds on)
 

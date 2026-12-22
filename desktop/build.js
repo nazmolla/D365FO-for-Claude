@@ -105,6 +105,10 @@ for (const bundle of bundles) {
     }
     fs.copyFileSync(path.join(plugin, 'server-manifest.json'), path.join(stage, 'server-manifest.json'));
     fs.copyFileSync(path.join(root, 'LICENSE'), path.join(stage, 'LICENSE'));
+    if (manifest.name === 'fno-cloud') {
+        const runtime = path.dirname(require.resolve('playwright-core/package.json'));
+        fs.cpSync(runtime, path.join(stage, 'node_modules', 'playwright-core'), { recursive: true });
+    }
     const out = path.join(dist, `${manifest.name}-${manifest.version}.mcpb`);
     fs.rmSync(out, { force: true });
     // Relative paths: npx runs through the shell on Windows, and the repository path may hold spaces.

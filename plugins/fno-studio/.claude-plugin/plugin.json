@@ -1,8 +1,8 @@
 {
   "name": "fno-studio",
   "displayName": "F&O Studio",
-  "version": "0.1.3",
-  "description": "Dynamics 365 Finance & Operations for functional consultants and developers: explain standard processes, security and licenses, data questions, tests and reconciliations from the application's metadata. Read-only by default; deploy, tests and environment setup with the cloud tools. No Visual Studio or VS Code needed.",
+  "version": "0.1.4",
+  "description": "Dynamics 365 Finance & Operations for functional consultants first: investigate processes, setup, records, errors, security and traces; live OData and ERP MCP reads; setup comparison and migration checks; Task Recorder/RSAT inspection; individually approved configuration changes and Edge browser tests; Power BI model handoff. Read-only by default. No Visual Studio or VS Code needed.",
   "author": {
     "name": "Mohamed Nazmi",
     "url": "https://github.com/nazmolla"
