@@ -248,7 +248,7 @@ outputs.set(path.join(plugin, 'skills', 'xpp', 'SKILL.md'), xppSkill('code'));
 // Claude Desktop: the skill is uploaded on its own (desktop/build.js zips it); no subagents there.
 outputs.set(path.join(root, 'desktop', 'skills', 'xpp', 'SKILL.md'), xppSkill('desktop'));
 // These functional skills are authored in the plugin; Desktop ships the same playbooks.
-for (const skill of ['functional-testing', 'functional-investigation']) {
+for (const skill of ['functional-testing', 'functional-investigation', 'fno-setup']) {
     outputs.set(path.join(root, 'desktop', 'skills', skill, 'SKILL.md'),
         fs.readFileSync(path.join(plugin, 'skills', skill, 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n'));
 }

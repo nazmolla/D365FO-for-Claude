@@ -46,9 +46,13 @@ computer while Claude Desktop is open. Desktop has no options dialog for plugins
 or folders and it saves them with `fno_configure`, or edit the settings file yourself (see below). A plugin added there
 also syncs to Claude Code.
 
-Needs Windows and **Node.js 20+ on `PATH`** (the native Claude Code installer doesn't bring Node). The environment tools
-need the **Azure CLI, signed in**: run `az login` once in your own terminal (you sign in in your browser). No tool signs
-you in; `fno_status` shows the account.
+**Prerequisites**: Windows, **Node.js 20+ on `PATH`** (both MCP servers need it; the native Claude Code installer
+doesn't bring it), .NET Framework 4.8 (in current Windows), the **Azure CLI, signed in** for the environment tools
+(`az login` once in your own terminal; you sign in in your browser), and Microsoft Edge plus Playwright Core only for
+approved browser tests. At session start a read-only PowerShell hook (it runs even without Node.js) tells Claude what
+is missing; Claude offers to install each item and does so only after you agree. You always sign in yourself; after
+installing Node.js or the Azure CLI, quit and reopen Claude. The `fno-setup` skill has the commands and connects an
+environment. No tool signs you in; `fno_status` shows the account.
 
 ## Options
 

@@ -77,7 +77,7 @@ One plugin folder (`plugins/fno-studio`) serves Claude Code and Claude Desktop.
 | Plugin options dialog (`userConfig`) | `/config`, `/plugin` > configure | none | `fno_configure` and `%LOCALAPPDATA%\fno-studio\settings.json` |
 | Subagents (`agents/`, 25 personas) | load | load | |
 | Skills (`xpp`, `fno-agents`) | load | load | `dist/skills/xpp.zip` (Customize > Skills) for `.mcpb` users |
-| Hooks | load | load | none yet |
+| Hooks | load | load | `hooks/hooks.json`: read-only PowerShell prerequisite check at `SessionStart` (works without Node.js); its output tells Claude what is missing |
 | Top-level `bin/` | loads | **refuses the whole plugin** | removed: `fno_status` (MCP tool) instead; `node <plugin>/launcher/launcher.js status` in a terminal |
 | Project folder (`CLAUDE_PROJECT_DIR`) | the session folder | not set | project and rules as explicit settings |
 

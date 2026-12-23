@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "fno-studio",
   "display_name": "F&O Studio",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Dynamics 365 Finance & Operations for functional consultants: ask how standard processes, security and licenses work, straight from your environment's metadata. Read-only by default.",
   "long_description": "F&O Studio answers Dynamics 365 Finance & Operations questions from the application's own metadata, the way Microsoft's development tools read it: how a standard process, table, form or menu item works, which security roles, duties and privileges grant access and what license they need, where a field's data comes from and which code writes it, what changed in your own models, and which standard objects are deprecated.\n\nIt runs on Windows next to a D365FO development environment (a unified developer environment's downloaded metadata, or a cloud-hosted/VHD environment). Two ways to start: connect to your environment with the companion extension F&O Studio Cloud (xpp_connect_environment) or with F&O Studio for VS Code / Visual Studio, which register the metadata; or give the folders in the settings (PackagesLocalDirectory, optionally your custom metadata folder and the cross-reference database).\n\n**Read-only by default**: nothing is created, changed, built or deleted. Turn on **Allow changes** in the settings for development work (custom models only, with your permission). No Visual Studio or VS Code needed.\n\nThe server (F&O Studio's XppVsCode.Server.exe, no Microsoft binaries) is downloaded from the F&O Studio GitHub release on first start and checked against its SHA-256. For live data and forms, add Microsoft's Dynamics 365 ERP MCP server next to it.",
   "author": {

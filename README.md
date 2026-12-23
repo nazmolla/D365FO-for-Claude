@@ -61,10 +61,23 @@ The same plugin serves three surfaces; each loads a different part of it:
 
 A plugin added in claude.ai/Desktop is saved to your account and also syncs to Claude Code (`/reload-plugins`).
 
-Requirements: Windows; **Node.js 20 or later on `PATH`** for the plugin's servers in Claude Code and Claude Desktop (the
-native Claude Code installer doesn't bring it; whether Desktop uses its own Node for plugin servers is not verified, so
-install it); the `.mcpb` extensions run on the Node.js that ships with Claude Desktop. For the environment tools: the
-**Azure CLI, signed in** (`az login` in your own terminal, see [Sign-in](#sign-in)).
+### Prerequisites
+
+| Needed | For | Install (PowerShell) |
+|---|---|---|
+| Windows | everything | |
+| **Node.js 20+ on `PATH`** | the plugin's two MCP servers in Claude Code and Claude Desktop: without it **no F&O Studio tools load**. The `.mcpb` extensions use Claude Desktop's own Node.js instead. | `winget install --id OpenJS.NodeJS.LTS -e` |
+| .NET Framework 4.8 | the metadata server (included in current Windows 10 and 11) | [download](https://dotnet.microsoft.com/download/dotnet-framework/net48) |
+| **Azure CLI, signed in** | environment, OData, ERP MCP, data and deploy tools | `winget install --id Microsoft.AzureCLI -e`, then `az login` yourself (see [Sign-in](#sign-in)) |
+| Microsoft Edge | approved browser tests only | `winget install --id Microsoft.Edge -e` |
+| Playwright Core 1.58.2 | approved browser tests from the plugin (already in the `fno-cloud` `.mcpb`) | `npm install --prefix "$env:LOCALAPPDATA\fno-studio\browser" --ignore-scripts playwright-core@1.58.2` |
+
+**You don't have to check these yourself.** When a session starts, the plugin runs a read-only PowerShell check (a
+`SessionStart` hook that works even without Node.js) and tells Claude what is missing. Claude names the gaps and offers
+to install each one: it installs only after you agree, you accept any Windows admin prompt, and you always sign in to
+Azure yourself. After installing Node.js or the Azure CLI, quit and reopen Claude. The
+[fno-setup skill](plugins/fno-studio/skills/fno-setup/SKILL.md) (also `dist/skills/fno-setup.zip` for `.mcpb` users)
+walks through the same steps and connecting an environment; ask Claude to "set up F&O Studio".
 
 ## Settings
 

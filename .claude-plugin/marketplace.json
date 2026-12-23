@@ -11,7 +11,7 @@
     {
       "name": "fno-studio",
       "source": "./plugins/fno-studio",
-      "description": "Dynamics 365 Finance & Operations: functional investigation, live reads, setup and migration checks, approved configuration and browser tests, traces, security and the F&O Studio agents."
+      "description": "Dynamics 365 Finance & Operations: functional investigation, live reads, setup and migration checks, approved configuration and browser tests, traces, security and the F&O Studio agents. Requires Windows, Node.js 20+ and the Azure CLI; a start-up check lists anything missing."
     }
   ]
 }

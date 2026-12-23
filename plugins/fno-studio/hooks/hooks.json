@@ -1,0 +1,17 @@
+{
+  "description": "Checks F&O Studio's prerequisites at session start (read-only) and tells Claude what is missing and how to install it.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/hooks/prereqs.ps1\"",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}
