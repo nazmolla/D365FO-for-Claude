@@ -1,8 +1,8 @@
 {
   "name": "fno-studio",
   "displayName": "F&O Studio",
-  "version": "0.1.5",
-  "description": "Dynamics 365 Finance & Operations for functional consultants first: investigate processes, setup, records, errors, security and traces; live OData and ERP MCP reads; setup comparison and migration checks; Task Recorder/RSAT inspection; individually approved configuration changes and Edge browser tests; Power BI model handoff. Read-only by default. Requires Windows, Node.js 20+ on PATH and the Azure CLI (signed in); a start-up check lists anything missing and Claude can install it with your permission.",
+  "version": "0.1.6",
+  "description": "Dynamics 365 Finance & Operations for functional consultants first: investigate processes, setup, records, errors, security and traces; live OData and ERP MCP reads; setup comparison and migration checks; automated test packs from Task Recorder recordings, FDDs and test cases (Playwright + Excel, chained across F&O and CE); individually approved configuration changes and Edge browser tests; Power BI model handoff. Read-only by default. Requires Windows, Node.js 20+ on PATH and the Azure CLI (signed in); a start-up check lists anything missing and Claude can install it with your permission.",
   "author": {
     "name": "Mohamed Nazmi",
     "url": "https://github.com/nazmolla"

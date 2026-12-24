@@ -11,7 +11,7 @@ supervised live test** ([checklist](03-cloud-layer.md#supervised-live-test-check
 session. **Desktop track** D1–D4 built (two `.mcpb` bundles); D5 (try in Claude Desktop) and D6 open. Phase 3 core
 extraction done upstream.
 
-**Functional increment verification:** 127 unit/integration tests pass, generated/type/documentation checks pass,
+**Functional increment verification:** 136 unit/integration tests pass, generated/type/documentation checks pass,
 and both local Desktop bundles are built. Authorized live checks cover OnlineDev readiness, company-scoped OData,
 an ETag-bound configuration preview with no approval/write, and browser origin/company/navigation assertions.
 The packaged Playwright runtime also passed an actual synthetic Edge fill/click/assertion run with intercepted

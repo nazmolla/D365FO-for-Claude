@@ -10,6 +10,9 @@ errors, supported by your environment's metadata. No Visual Studio or VS Code ne
   neither connects to an environment nor performs a change or import.
 - **Technical investigation**: find message sources, inspect extensions, and analyze a supplied `.etl` trace.
 - **Tests and reconciliations**: functional scenarios and opt-in read-only data and reconciliation tools where supported.
+- **Automated test packs**: Task Recorder recordings (`.xml`, `.axtr`), FDDs and test cases become a folder testers
+  double-click (`Run tests.cmd`): Playwright in Edge, data in Excel, chained runs across F&O and CE
+  (`xpp_recording_to_test_steps`, `xpp_generate_test_pack`, `xpp_read_test_pack`).
 - **OData**: opt-in entity discovery and bounded, company-scoped reads on unified developer environments with a local
   configuration and PackagesLocalDirectory. Discovery and a bounded company read are live-verified;
   entities without `dataAreaId` are unsupported.

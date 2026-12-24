@@ -35,7 +35,7 @@ const cloudTools = require(path.join(plugin, 'cloud', 'cloud.js')).cloudTools({
 
 // Every server tool is classified, so a new upstream tool needs a decision here before read-only agents get it.
 const WriteTools = ['xpp_create_object', 'xpp_update_object', 'xpp_delete_object', 'xpp_apply_form_pattern', 'xpp_create_label',
-    'xpp_create_model', 'xpp_add_to_project', 'xpp_remove_from_project', 'xpp_build', 'xpp_package', 'xpp_set_report_design'];
+    'xpp_create_model', 'xpp_import_task_recording', 'xpp_add_to_project', 'xpp_remove_from_project', 'xpp_build', 'xpp_package', 'xpp_set_report_design'];
 const ReadTools = ['xpp_read_object', 'xpp_find_object', 'xpp_list_objects', 'xpp_list_model_objects', 'xpp_find_references',
     'xpp_find_examples', 'xpp_analyze_security', 'xpp_get_guide', 'xpp_find_message_source', 'xpp_search_code', 'xpp_get_model_info',
     'xpp_list_models', 'xpp_read_label', 'xpp_list_project_items', 'xpp_get_environment', 'xpp_search_docs', 'xpp_validate_object',
@@ -62,7 +62,9 @@ const CloudReadTools = ['fno_status', 'fno_erp_mcp_status', 'xpp_environments', 
     'xpp_query_data', 'xpp_reconcile_data', 'xpp_database_insights', 'xpp_explain_plan', 'xpp_forget_database_credentials',
     'xpp_list_odata_entities', 'xpp_read_odata_entity', 'fno_erp_find_entity_type', 'fno_erp_get_entity_metadata',
     'fno_erp_find_records', 'xpp_compare_setup', 'xpp_validate_migration_data', 'xpp_validate_migration_csv',
-    'xpp_inspect_rsat_parameters', 'xpp_inspect_task_recording', 'xpp_draft_playwright_test'];
+    'xpp_inspect_rsat_parameters', 'xpp_inspect_task_recording', 'xpp_draft_playwright_test',
+    // Test packs: convert recordings and write a new local test pack folder; they never contact or change an environment.
+    'xpp_recording_to_test_steps', 'xpp_generate_test_pack', 'xpp_read_test_pack'];
 
 const problems = [];
 const byId = new Map(agents.map(a => [a.id, a]));

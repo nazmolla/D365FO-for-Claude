@@ -83,7 +83,7 @@ test('security: non-SELECT SQL and Writer without an explicit request are refuse
 test('security: every stdout line is a JSON-RPC message; logs go to stderr', async () => {
     const { out, err } = await session({}, [call(1, 'fno_operation_status', {}), { jsonrpc: '2.0', id: 2, method: 'nope' }]);
     for (const line of out.split('\n').filter(Boolean)) assert.equal(JSON.parse(line).jsonrpc, '2.0');
-    assert.match(err, /\[fno-cloud\] started: 17 tools, business data off, sign-in: Azure CLI/);
+    assert.match(err, /\[fno-cloud\] started: 20 tools, business data off, sign-in: Azure CLI/);
 });
 
 /**

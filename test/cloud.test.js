@@ -174,7 +174,7 @@ test('protocol: initialize, tools/list without and with allowData, unknown and h
     assert.deepEqual(names, ['fno_erp_mcp_status', 'fno_status', 'fno_configure', 'xpp_environments', 'xpp_select_environment', 'xpp_environment_status',
         'xpp_connect_environment', 'xpp_deploy', 'xpp_run_tests', 'fno_operation_status', 'xpp_application_versions',
         'xpp_compare_setup', 'xpp_validate_migration_data', 'xpp_validate_migration_csv', 'xpp_inspect_rsat_parameters', 'xpp_inspect_task_recording',
-        'xpp_draft_playwright_test']);
+        'xpp_draft_playwright_test', 'xpp_recording_to_test_steps', 'xpp_generate_test_pack', 'xpp_read_test_pack']);
     for (const tool of off.responses.get(2).result.tools) {
         assert.ok(tool.description.length > 80, `${tool.name} has a description`);
         assert.equal(tool.inputSchema.type, 'object');
@@ -209,7 +209,7 @@ test('protocol: initialize, tools/list without and with allowData, unknown and h
     const on = sandbox({ allowData: true });
     await on.mcp.handleLine(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }));
     const withData = on.responses.get(1).result.tools.map((/** @type {any} */ t) => t.name);
-    assert.equal(withData.length, 28);
+    assert.equal(withData.length, 31);
     assert.ok(['xpp_request_database_credentials', 'xpp_query_data', 'xpp_reconcile_data'].every(n => withData.includes(n)));
     assert.ok(['xpp_list_odata_entities', 'xpp_read_odata_entity'].every(n => withData.includes(n)));
     assert.ok(['fno_erp_find_entity_type', 'fno_erp_get_entity_metadata', 'fno_erp_find_records'].every(n => withData.includes(n)));
@@ -454,7 +454,7 @@ test('protocol: the bundle runs as a stdio MCP server', async () => {
     await new Promise(r => child.on('exit', r));
     const lines = out.split('\n').filter(Boolean).map(l => JSON.parse(l));
     assert.equal(lines.length, 3, 'every stdout line is a protocol message');
-    assert.equal(lines[1].result.tools.length, 17);
+    assert.equal(lines[1].result.tools.length, 20);
     assert.equal(lines[2].result.content[0].text, 'No operations in this session.');
 });
 

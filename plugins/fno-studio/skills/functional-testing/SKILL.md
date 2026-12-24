@@ -1,11 +1,31 @@
 ---
 name: functional-testing
-description: "Plan Dynamics 365 Finance & Operations functional tests from requirements, Task Recorder or RSAT materials, and prepare reproducible Playwright browser tests for an explicitly approved non-production environment."
+description: "Plan Dynamics 365 Finance & Operations functional tests from requirements, FDDs, test cases, Task Recorder (.xml) or RSAT (.axtr) recordings; generate runnable, Excel-driven, chained Playwright test packs (F&O and CE) that testers double-click; and prepare browser tests for an explicitly approved non-production environment."
 ---
 
 # Functional testing for F&O
 
-Start with the business outcome, not the automation. Work in Claude Code or Claude Desktop. This playbook coordinates the tools actually available; it is not an RSAT converter. The opt-in functional tools can execute reviewed declarative scenarios in installed Microsoft Edge. Other browser connectors have independent permissions and prerequisites. Never claim that a test passed unless it actually ran and its assertions passed.
+Start with the business outcome, not the automation. Work in Claude Code or Claude Desktop. This playbook coordinates the tools actually available; it does not run RSAT. The opt-in functional tools can execute reviewed declarative scenarios in installed Microsoft Edge, and test packs give testers runnable, data-driven Playwright scripts. Other browser connectors have independent permissions and prerequisites. Never claim that a test passed unless it actually ran and its assertions passed.
+
+## Test packs: recordings, FDDs and test cases to runnable scripts
+
+Use this when the user wants automated regression tests they can run themselves (double-click), RSAT-style data in Excel, or chained end-to-end processes, including across F&O and CE/Dataverse.
+
+1. **Gather the sources.** Task Recorder recordings (developer recording `.xml` or the RSAT/LCS `.axtr`; both hold the same Recording.xml), FDDs, test cases, existing scripts. For each recording run `xpp_recording_to_test_steps` (local path). Read the FDD/test case for the business rules, data, expected results and the parts no recording covers.
+2. **Design the scenarios** (one per reusable business step, e.g. create order, confirm, invoice, check posting):
+   - Recorded values become **parameters** (defaults = recorded values). Rename them meaningfully; keep secrets out.
+   - Every **grid row selection** (`fo.findRecord` with an empty field) must get the quick-filter column label (e.g. "Purchase order") and a key: a parameter, or the output of an earlier run. Never leave "row 15".
+   - Mark what later steps need as **outputs**: `fo.capture` a field (the number a posting created), `fo.odata`/`ce.query` reads with `outputs`, or `set`.
+   - Add **checks** from the FDD/test case: `fo.expectField`, `fo.expectMessage`, `fo.expectNoError`, `fo.odata`/`ce.query` with `expect`. A test without a check proves nothing; Task Recorder Validate steps become checks automatically.
+   - Cross-system flows: add `ce.*` steps (logical field names; lookups by name) and `ce.query` checks; F&O and CE run in one signed-in browser session.
+   - Steps no tool can automate reliably: a `manual` step with the instruction (the run pauses for the tester).
+   - Use F&O metadata tools to confirm control names, labels, menu items, entities and fields when unsure; don't invent them.
+3. **Chain the runs**: in `runs`, give each run an id, chain and order, and values; `{{RunId.Output}}` feeds an earlier run's output into a later run (this is the RSAT "copy variable" idea, but across scenarios and systems). Dependencies run first; a failure marks dependents Blocked. A scenario can have several runs (variants) with different values.
+4. **Generate** with `xpp_generate_test_pack` into a new folder the user chose. Leave `systems.fo.url` empty unless the user gave the test environment; tell them to fill Settings in "Test data.xlsx". Regenerating keeps their workbook (unless `overwriteData`).
+5. **Hand over**: tell the user what each run does and changes, which values to fill in, and to double-click "Run tests.cmd" (Node.js 20+ and Edge needed; it confirms the environment, they sign in themselves). Only on a test environment, never production. You don't run it for them unless they explicitly ask and the environment is confirmed non-production.
+6. **Fix failures**: `xpp_read_test_pack` returns the design and the last results (failed step and error per run). Correct locators, keys or waits in the design and regenerate.
+
+Recorded values and results can contain business data: keep packs local, and say that screenshots of failed steps are saved in the results folder.
 
 ## Safety gate
 

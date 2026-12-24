@@ -20,6 +20,11 @@ to understand the logic behind them. No Visual Studio or VS Code needed. **Metad
   `.etl` file back to calls and SQL. The trace can contain other users and sessions; filter it to the relevant scenario.
 - **Tests and reconciliations**: create functional test scenarios and use the opt-in read-only data and reconciliation
   tools where supported. The functional investigation skill distinguishes live findings from metadata and hypotheses.
+- **Automated test packs** (no RSAT needed): turn Task Recorder recordings (developer `.xml` or RSAT `.axtr`), FDDs and
+  test cases into a folder testers run by double-clicking `Run tests.cmd`: Playwright scripts in installed Edge, test
+  data in `Test data.xlsx`, and **chained runs** where one run's output (an order number) feeds the next
+  (`{{RunId.Output}}`), across F&O and CE/Dataverse. Results as an HTML report and Excel. See
+  [Test packs](#test-packs).
   Inspect supplied Task Recorder XML as unverified action hints, and draft skipped Playwright tests from separately
   observed steps and assertions. Inspect local RSAT workbook sections without returning cell values. Opt-in tools
   execute individually approved declarative browser scenarios in installed Edge; recordings are not blindly replayed.
@@ -139,9 +144,29 @@ recording replay and native RSAT execution are not offered by these tools.
 
 Verified: live OData and ERP MCP discovery/metadata/read, an ETag-bound configuration preview with no approval/write, and three read-only
 browser origin/company/navigation assertions; an actual Edge fill/click/assertion scenario using the packaged runtime
-against a fully intercepted synthetic page. All 127 tests and generated/type/documentation checks pass.
+against a fully intercepted synthetic page. All 136 tests and generated/type/documentation checks pass.
 The only live change was the explicitly approved MCP client entry, retained as approved. No business-record PATCH
 or completed Claude Desktop installation is claimed.
+
+## Test packs
+
+Ask Claude, for example: *"Turn `C:\Recordings\PO invoice.axtr` and this FDD into automated tests, chained after the
+order creation test"*. Claude uses three tools:
+
+| Tool | Does |
+|---|---|
+| `xpp_recording_to_test_steps` | Reads a Task Recorder `.xml` or `.axtr` and drafts a scenario: recorded inputs become parameters (recorded values as defaults), Copy steps become outputs, Validate steps become checks. Lookups use their recorded value. Grid row picks (recorded only as "row 15") become "find the record by key" steps that Claude completes from the FDD, test case or metadata. |
+| `xpp_generate_test_pack` | Writes the pack to a folder you choose: one Playwright script per scenario, `Test data.xlsx` (Settings, Runs with chains and order, one `P_<scenario>` sheet of values per run, Parameters, Outputs, Checks), `Run tests.cmd` and a README. F&O and CE/Dataverse steps can be mixed. Regenerating keeps your workbook. |
+| `xpp_read_test_pack` | Reads the pack's design and last results, so Claude can fix a failing step and regenerate. |
+
+Testers fill in `Test data.xlsx` and double-click `Run tests.cmd`. It needs Node.js 20+ and Microsoft Edge, installs
+`playwright-core` and `exceljs` once, asks them to type Y for the environment shown and to sign in once (MFA included;
+the session is saved under `%LOCALAPPDATA%\fno-studio\test-sessions`). Runs execute chains in dependency order; a run
+whose dependency failed is Blocked; outputs are kept, so a single later run can be rerun on its own. Results:
+`results\<time>\report.html` and `results.xlsx`, with a screenshot of each failed step.
+The tests use the application like a user (they can create and post data): run them on test environments only.
+Verified live: a chained two-run pack (find a purchase order, capture its vendor, then find and check that vendor,
+with OData checks) passed on a unified developer environment.
 
 ## Two ways to start
 

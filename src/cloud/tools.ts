@@ -30,6 +30,7 @@ import { createErpStatus, erpOrigin } from '../erp/status';
 import { ErpFilter } from '../erp/query';
 import { PrivateServer } from './serverProcess';
 import { functionalTools } from '../functional/tools';
+import { testPackTools } from '../testpack/tools';
 import { ApprovalStore } from '../functional/approvals';
 import { ConfigurationChanges } from '../functional/configuration';
 import { BrowserTests, browserRuntime } from '../functional/browser';
@@ -1001,7 +1002,7 @@ function buildTools(s: CloudServices): Tool[] {
             },
         },
     ];
-    return [...tools, ...functionalTools(), ...liveTools];
+    return [...tools, ...functionalTools(), ...testPackTools('F&O Studio for Claude'), ...liveTools];
 }
 
 /** Size of a folder tree in bytes (best effort). */
